@@ -170,10 +170,13 @@ section:focus { outline: none; }
 .bar::after { content: ""; display: block; height: 100%; background: var(--orange); transform: scaleX(var(--p, 0)); transform-origin: left; }
 .found { background: var(--lift); min-height: 178px; }
 .found ul { margin-top: 6px; }
-.found li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 24px; font-size: 18px; line-height: 1.7; opacity: 0; transform: translateY(6px); transition: opacity var(--fast) var(--out), transform var(--fast) var(--out); }
-.found.on li { opacity: 1; transform: none; }
-.found.on li:nth-child(2) { transition-delay: 60ms; }
-.found.on li:nth-child(3) { transition-delay: 110ms; }
+.found li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 24px; font-size: 18px; line-height: 1.7; }
+.found b { font-weight: 400; }
+/* A result that is still being looked for: squares where its text will be. */
+.found li > * { position: relative; transition: color var(--slow) ease; }
+.found li > *::after { content: ""; position: absolute; inset: 0; opacity: 0; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='18'%3E%3Cpath d='M2 2h5v5H2zM2 11h5v5H2z' fill='%23534640'/%3E%3C/svg%3E") 0 50% repeat-x; transition: opacity var(--fast) ease; }
+.found li:not(.on) > * { color: transparent; }
+.found li:not(.on) > *::after { opacity: 1; }
 .found li span { color: var(--soft); font-size: 15px; line-height: 2; }
 
 .cells { border-block: 1px solid var(--line); margin-top: 72px; }
@@ -219,10 +222,11 @@ section:focus { outline: none; }
 .facts { margin-top: 18px; }
 .facts li { height: 32px; line-height: 32px; font-size: 18px; overflow: hidden; white-space: nowrap; }
 .gone .facts li { font: 14px/32px var(--mono); color: #a85c3c; }
-.receipt { margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--line); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 20px; font-size: 15px; visibility: hidden; opacity: 0; transform: translateY(8px); transition: opacity var(--quick) ease, transform var(--quick) var(--out), visibility var(--quick); }
-.gone .receipt { visibility: visible; opacity: 1; transform: none; transition: opacity var(--slow) ease .5s, transform var(--slow) var(--out) .5s; }
+.receipt { margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--line); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 20px; font-size: 15px; }
 .receipt dt { color: var(--soft); }
-.receipt dd { font: 14px/25px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.receipt dd { font: 14px/25px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: opacity var(--quick) ease; }
+.receipt dd.swap { opacity: 0; }
+#forget { padding-bottom: 64px; }
 
 .forget { display: grid; grid-template-columns: 1fr 1fr; gap: 72px; align-items: center; }
 .forget .button { margin-top: 32px; min-width: 232px; }
@@ -307,7 +311,7 @@ footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; g
   .q { font-size: 20px; }
   .steps { grid-template-columns: 1fr; gap: 12px; }
   .bar { margin-bottom: 8px; }
-  .found { min-height: 270px; }
+  .found { min-height: 0; }
   .found li { font-size: 16px; line-height: 1.45; margin-top: 10px; }
   .found li span { line-height: 1.45; width: 100%; }
   .cells { margin-top: 40px; }
@@ -337,7 +341,7 @@ footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; g
 @media (prefers-contrast: more) { :root { --soft: #ddd3ce; --line: #9a8c85; } }
 /* Less motion: fades and colours stay, movement goes. */
 @media (prefers-reduced-motion: reduce) {
-  .js .rise, .found li, .receipt, .gone .receipt { transform: none; }
+  .js .rise { transform: none; }
   .hero h1 span, .pitch > p, .actions, .setup { animation-name: fade-in; }
   .arrow::after { animation: none; }
   .map .go, .pill .copy-of, .langs i, .more svg, .js .plot .draw { transition: none; }

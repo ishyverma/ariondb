@@ -134,7 +134,8 @@
   const why = (h) => (h.path.length > 1 ? readPath(h.path) : h.words ? "same words" : "");
   /** ["Ledger", "<-owns", "Payments team"] reads "Payments team owns Ledger". */
   const readPath = ([a, rel, b]) => (rel.startsWith("<-") ? [b, rel.slice(2), a] : [a, rel, b]).join(" ").replaceAll("_", " ");
-  const lines = (hits) => hits.map((h) => [h.text.replace("\n\n", ": "), why(h)]);
+  /** Results as [text, note, the step that finds it]. */
+  const lines = (hits) => hits.map((h) => [h.text.replace("\n\n", ": "), why(h), h.path.length > 1 ? 1 : 0]);
   const cases = [
     {
       name: "Support agent",
@@ -158,7 +159,7 @@
         ["Time", "The newer one replaced the older one", [], [1], ["old"]],
         ["Answer", "Today’s fact comes back. The old one stays in history", [], []],
       ],
-      found: [...c.assistant.map((h) => [h.text, "asked today"]), ...c.assistant_then.map((h) => [h.text, "asked about an earlier date"])],
+      found: [...c.assistant.map((h) => [h.text, "asked today", 1]), ...c.assistant_then.map((h) => [h.text, "asked about an earlier date", 2])],
     },
     {
       name: "Coding agent",
@@ -182,11 +183,11 @@
         ["Same question", "Sam asks too, but is not in that group", ["sam"], []],
         ["Answer", "The file is left out for Sam, as if it did not exist", [], []],
       ],
-      found: [...c.hr.map((h) => [h.text, "for Hana"]), [c.not_hr.length ? c.not_hr[0].text : "Nothing", "for Sam"]],
+      found: [...c.hr.map((h) => [h.text, "for Hana", 0]), [c.not_hr.length ? c.not_hr[0].text : "Nothing", "for Sam", 1]],
     },
   ];
   {
-    const panel = $("#case"), map = $(".map", panel), found = $(".found", panel), STEP = 2400;
+    const panel = $("#case"), map = $(".map", panel), found = $(".found", panel), STEP = 1800;
     let playing = null, seen = false, current = 0, restart = null;
 
     /** Right-angled line from one box to another, in pixels so that it can be drawn at an even pace. */
@@ -223,15 +224,16 @@
       $(".q", panel).textContent = k.question;
       const steps = k.steps.map(([name, text]) => el("li", {}, el("div", { className: "bar" }), el("b", { textContent: name }), text));
       $(".steps", panel).replaceChildren(...steps);
-      found.classList.remove("on");
-      $("ul", found).replaceChildren(...k.found.map(([text, note]) => el("li", {}, text, el("span", { textContent: note }))));
+      // Until its step has run, a result is a row of squares, so the box is never empty.
+      const results = k.found.map(([text, note]) => el("li", {}, el("b", { textContent: text }), el("span", { textContent: note })));
+      $("ul", found).replaceChildren(...results);
       return (n) => {
         const [, , boxes, paths, faded = []] = k.steps[n];
         steps[n].classList.add("on");
         boxes.forEach((id) => things[id].classList.add("on"));
         paths.forEach((p) => go[p].classList.add("on"));
         faded.forEach((id) => things[id].classList.replace("on", "off"));
-        if (n === k.steps.length - 1) found.classList.add("on");
+        results.forEach((li, i) => k.found[i][2] <= n && li.classList.add("on"));
         return steps[n].firstChild;
       };
     }
@@ -339,8 +341,10 @@
     const noise = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, "0")).join(" ");
     const rows = facts.map((t) => el("li", { textContent: t }));
     $(".facts").append(...rows);
-    const shown = [["Receipt", "valid"], ["Forgotten", new Date(r.forgotten_at).toISOString().replace("T", " ").slice(0, 19)], ["Commitment", r.commitment], ["Asking again", data.gone]];
-    $(".receipt").append(...shown.flatMap(([k, v]) => [el("dt", { textContent: k }), el("dd", { textContent: v, title: v })]));
+    const when = new Date(r.forgotten_at).toISOString().replace("T", " ").slice(0, 16);
+    const states = [["Key", "in use", "destroyed"], ["Asking for it", `finds ${facts.length} memories`, data.gone], ["Forgotten", "no", when], ["Receipt", "none yet", `valid, ${r.commitment}`]];
+    const values = states.map(([, before]) => el("dd", { textContent: before }));
+    $(".receipt").append(...states.flatMap(([name], i) => [el("dt", { textContent: name }), values[i]]));
     let gone = false, timers = [];
     button.onclick = () => {
       gone = !gone;
@@ -352,6 +356,13 @@
         row.textContent = gone ? noise(18) : facts[i];
         row.toggleAttribute("aria-hidden", gone);
         if (gone && !calm) for (let k = 1; k < 9; k++) timers.push(setTimeout(() => (row.textContent = noise(18)), k * 50 + i * 30));
+      });
+      values.forEach((dd, i) => {
+        dd.classList.add("swap");
+        timers.push(setTimeout(() => {
+          dd.textContent = dd.title = states[i][gone ? 2 : 1];
+          dd.classList.remove("swap");
+        }, gone && !calm ? 450 + i * 70 : 0));
       });
       $("#forget-status").textContent = gone ? "The memories are unreadable. The receipt is valid." : "The example is back.";
     };
