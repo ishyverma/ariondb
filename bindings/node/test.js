@@ -1,0 +1,69 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { ArionError, Db } from "./index.js";
+
+const cases = JSON.parse(readFileSync(new URL("../../conformance/cases.json", import.meta.url), "utf8"));
+const fresh = () => join(mkdtempSync(join(tmpdir(), "arion-")), "m");
+
+const fill = (v, names) => {
+  if (typeof v === "string" && v.startsWith("$")) return names[v.slice(1)];
+  if (Array.isArray(v)) return v.map((x) => fill(x, names));
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x, names)]));
+  return v;
+};
+const matches = (want, got) => {
+  if (Array.isArray(want)) return want.length === got.length && want.every((w, i) => matches(w, got[i]));
+  if (want && typeof want === "object") return Object.entries(want).every(([k, v]) => matches(v, got[k]));
+  return want === got;
+};
+
+test("conformance", async () => {
+  const db = await Db.open(fresh(), "pw");
+  const names = {};
+  for (const [i, c] of cases.entries()) {
+    if (c.sleep) await sleep(c.sleep);
+    else if (c.now) names[c.now] = Date.now();
+    else if (c.error) {
+      await assert.rejects(db.call(c.op, fill(c.args, names)), (e) => e instanceof ArionError && e.code === c.error, `case ${i}`);
+    } else {
+      const got = await db.call(c.op, fill(c.args, names));
+      if ("expect" in c) assert.ok(matches(fill(c.expect, names), got), `case ${i}: ${JSON.stringify(got)}`);
+      if (c.save) names[c.save] = got;
+    }
+  }
+  await db.close();
+  await assert.rejects(db.stats(), { code: "closed" });
+});
+
+test("methods", async () => {
+  const db = await Db.open(fresh(), "pw", { durability: "process" });
+  const a = await db.remember("s", { text: "Ana likes tea", vector: new Float32Array([1, 0]), entities: ["Ana"], source: undefined });
+  await db.remember("s", "plain string");
+  assert.deepEqual(await db.rememberMany("s", [{ text: "Bo", vector: new Float64Array([0, 1]) }]), [3]);
+  await db.link("s", { from: "Ana", relation: "knows", to: "Bo", source_memory: a });
+  const view = { principals: ["s"] };
+  assert.equal((await db.recall("s", { text: "tea", k: 1, ...view }))[0].memory.id, a);
+  assert.equal((await db.neighbors("s", "Ana", view))[0].entity, "Bo");
+  assert.equal((await db.get("s", a, view)).text, "Ana likes tea");
+  await db.end("s", a);
+  assert.equal((await db.history("s", a, view)).length, 1);
+  assert.ok(await db.verifyReceipt(await db.forgetMemory("s", a), "s"));
+  assert.ok(await db.verifyReceipt(await db.forgetScope("s"), "s"));
+  assert.equal((await db.audit(1))[0].op, "forgotten");
+  assert.deepEqual(await db.scopes(), []);
+  await db.compact();
+  await db.checkpoint();
+  assert.equal((await db.verify()).records_checked, 0);
+  await db.close();
+});
+
+test("concurrent calls", async () => {
+  const db = await Db.open(fresh(), "pw", { durability: "process" });
+  const ids = await Promise.all(Array.from({ length: 100 }, (_, i) => db.remember("s", `note ${i}`)));
+  assert.equal(new Set(ids).size, 100);
+  await db.close();
+});

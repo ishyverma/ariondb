@@ -1,0 +1,19 @@
+[package]
+name = "ariondb-cli"
+description = "Command line and MCP server for ArionDB"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "arion"
+path = "src/main.rs"
+
+[dependencies]
+ariondb.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+clap = { version = "4", features = ["derive"] }
+
+[dev-dependencies]
+tempfile = "3"

@@ -1,0 +1,14 @@
+[package]
+name = "ariondb-ffi"
+description = "C interface to ArionDB"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "ariondb_ffi"
+crate-type = ["staticlib", "cdylib"]
+
+[dependencies]
+ariondb.workspace = true
+serde_json.workspace = true

@@ -1,0 +1,12 @@
+target/
+node_modules/
+.venv/
+__pycache__/
+*.node
+*.so
+*.dylib
+*.pyd
+*.tgz
+dist/
+*.arion/
+.DS_Store

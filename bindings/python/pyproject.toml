@@ -1,0 +1,14 @@
+[build-system]
+requires = ["maturin>=1.7,<2"]
+build-backend = "maturin"
+
+[project]
+name = "ariondb"
+version = "0.1.0"
+description = "Embedded context database for AI agents, with time travel and provable forgetting"
+requires-python = ">=3.10"
+license = { text = "MIT OR Apache-2.0" }
+
+[tool.maturin]
+python-source = "python"
+module-name = "ariondb._native"

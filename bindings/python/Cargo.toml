@@ -1,0 +1,17 @@
+[package]
+name = "ariondb-python"
+publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "_native"
+crate-type = ["cdylib"]
+doc = false
+
+[dependencies]
+ariondb.workspace = true
+serde_json.workspace = true
+pyo3 = { version = "0.26", features = ["abi3-py310"] }
+pythonize = "0.26"

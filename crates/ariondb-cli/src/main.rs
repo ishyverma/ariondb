@@ -1,0 +1,202 @@
+mod mcp;
+
+use ariondb::{Db, Memory, NewLink, NewMemory, Query, Receipt, Result, View};
+use clap::{Args, Parser, Subcommand};
+use std::path::PathBuf;
+
+/// ArionDB: memory for AI agents. The passphrase is read from ARION_KEY.
+#[derive(Parser)]
+#[command(name = "arion", version)]
+struct Cli {
+    /// Database folder
+    #[arg(long, default_value = "./memory.arion", global = true)]
+    db: PathBuf,
+    #[command(subcommand)]
+    cmd: Cmd,
+}
+#[derive(Args)]
+struct Asker {
+    /// Who is asking (default: the scope itself)
+    #[arg(long = "as", value_name = "PRINCIPAL")]
+    who: Vec<String>,
+    /// What was known at this Unix time in milliseconds
+    #[arg(long)]
+    as_of: Option<i64>,
+}
+impl Asker {
+    fn view(self, scope: &str) -> View {
+        let principals = if self.who.is_empty() { vec![scope.into()] } else { self.who };
+        View { principals, as_of: self.as_of, valid_at: None }
+    }
+}
+#[derive(Subcommand)]
+enum Cmd {
+    /// Store a memory
+    Remember {
+        scope: String,
+        text: String,
+        /// Entity this is about (repeatable)
+        #[arg(long)]
+        about: Vec<String>,
+        /// Who may read it (repeatable)
+        #[arg(long)]
+        reader: Vec<String>,
+        /// Id of the memory this corrects
+        #[arg(long)]
+        replaces: Option<u64>,
+    },
+    /// Search memories
+    Recall {
+        scope: String,
+        query: String,
+        #[arg(short, default_value_t = 5)]
+        k: usize,
+        #[command(flatten)]
+        asker: Asker,
+    },
+    /// Connect two entities
+    Link {
+        scope: String,
+        from: String,
+        relation: String,
+        to: String,
+        /// End other current links with the same start and relation
+        #[arg(long)]
+        exclusive: bool,
+    },
+    /// Show what an entity is connected to
+    Neighbors {
+        scope: String,
+        entity: String,
+        #[arg(long, default_value_t = 2)]
+        hops: usize,
+        #[command(flatten)]
+        asker: Asker,
+    },
+    /// Show all versions of a memory
+    History {
+        scope: String,
+        id: u64,
+        #[command(flatten)]
+        asker: Asker,
+    },
+    /// Destroy the key of a scope, or of one memory with --id. Cannot be undone
+    Forget {
+        scope: String,
+        #[arg(long)]
+        id: Option<u64>,
+        /// Confirm
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Check a receipt file made by `forget`
+    CheckReceipt { file: PathBuf, scope: Option<String> },
+    /// Check all checksums, encryption and the audit log
+    Verify,
+    /// Print the audit log
+    Audit {
+        #[arg(short, default_value_t = 20)]
+        n: usize,
+    },
+    /// Print database statistics
+    Stats,
+    /// Rewrite files, removing the remains of forgotten data
+    Compact,
+    /// Serve one scope to an AI agent over MCP (stdin/stdout)
+    Mcp {
+        #[arg(long)]
+        scope: String,
+        /// Fixed identity of the agent (default: the scope itself)
+        #[arg(long = "as", value_name = "PRINCIPAL")]
+        who: Option<String>,
+        /// Also offer the forget_memory tool
+        #[arg(long)]
+        allow_forget: bool,
+    },
+}
+
+fn show(m: &Memory) {
+    println!("#{} {}", m.id, m.text);
+    if let Some(by) = m.replaced_by {
+        println!("    replaced by #{by}");
+    }
+}
+fn pretty(v: &impl serde::Serialize) {
+    println!("{}", serde_json::to_string_pretty(v).expect("plain data"));
+}
+
+fn run(cli: Cli) -> Result<()> {
+    let key = std::env::var("ARION_KEY").map_err(|_| ariondb::Error::Invalid("set the passphrase in ARION_KEY".into()))?;
+    let db = Db::open(&cli.db, &key)?;
+    match cli.cmd {
+        Cmd::Remember { scope, text, about, reader, replaces } => {
+            let m = NewMemory { text, entities: about, readers: reader, replaces, ..Default::default() };
+            println!("#{}", db.remember(&scope, m)?);
+        }
+        Cmd::Recall { scope, query, k, asker } => {
+            let v = asker.view(&scope);
+            let hits = db.recall(&scope, Query { text: query, k, principals: v.principals, as_of: v.as_of, ..Default::default() })?;
+            if hits.is_empty() {
+                println!("nothing found");
+            }
+            for h in hits {
+                show(&h.memory);
+                let mut why = vec![];
+                if let Some(r) = h.why.vector_rank {
+                    why.push(format!("meaning #{r}"));
+                }
+                if let Some(r) = h.why.keyword_rank {
+                    why.push(format!("words #{r}"));
+                }
+                if h.why.graph_rank.is_some() {
+                    why.push(format!("graph: {}", h.why.path.join(" ")));
+                }
+                println!("    score {:.4} ({})", h.score, why.join(", "));
+            }
+        }
+        Cmd::Link { scope, from, relation, to, exclusive } => {
+            println!("#{}", db.link(&scope, NewLink { from, relation, to, exclusive, ..Default::default() })?)
+        }
+        Cmd::Neighbors { scope, entity, hops, asker } => {
+            let v = asker.view(&scope);
+            for n in db.neighbors(&scope, &entity, hops, 100, v)? {
+                println!("{}", n.path.join(" "));
+            }
+        }
+        Cmd::History { scope, id, asker } => {
+            let v = asker.view(&scope);
+            db.history(&scope, id, v)?.iter().for_each(show);
+        }
+        Cmd::Forget { scope, id, yes } => {
+            if !yes {
+                return Err(ariondb::Error::Invalid("this cannot be undone; add --yes to confirm".into()));
+            }
+            let r = match id {
+                Some(id) => db.forget_memory(&scope, id)?,
+                None => db.forget_scope(&scope)?,
+            };
+            pretty(&r);
+        }
+        Cmd::CheckReceipt { file, scope } => {
+            let r: Receipt = serde_json::from_slice(&std::fs::read(file)?).map_err(|e| ariondb::Error::Invalid(e.to_string()))?;
+            let ok = db.verify_receipt(&r, scope.as_deref())?;
+            println!("{}", if ok { "valid: the key is destroyed and the audit log agrees" } else { "NOT valid" });
+            if !ok {
+                std::process::exit(1);
+            }
+        }
+        Cmd::Verify => pretty(&db.verify()?),
+        Cmd::Audit { n } => db.audit(n)?.iter().for_each(|e| println!("{:>6}  {}  scope {:<4} {:<15} {}", e.index, e.at, e.scope_id, e.op, e.detail)),
+        Cmd::Stats => pretty(&db.stats()),
+        Cmd::Compact => db.compact()?,
+        Cmd::Mcp { scope, who, allow_forget } => mcp::serve(&db, &scope, who.as_deref().unwrap_or(&scope), allow_forget)?,
+    }
+    Ok(())
+}
+
+fn main() {
+    if let Err(e) = run(Cli::parse()) {
+        eprintln!("error: {e}");
+        std::process::exit(1);
+    }
+}
