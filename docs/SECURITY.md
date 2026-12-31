@@ -24,6 +24,7 @@ It **cannot** prove that nobody made a copy earlier. In particular:
 
 ## Not protected
 
+- **An embedder sees your text.** If you set one, every memory and question without a vector is sent to it in full, and forgetting cannot reach copies it keeps. Use a local server or one you trust, and `https` across a network.
 - **Your application is trusted.** It tells ArionDB who is asking; ArionDB does not check passwords. Writing, ending and forgetting are not restricted by readers.
 - **Sizes and counts are visible**: how many records each numbered scope has, how big they are, and audit times and operation names.
 - **Keyword scores use statistics from the whole scope**, including memories the caller cannot see. Put users who must not learn even that in separate scopes.
