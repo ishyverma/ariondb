@@ -91,7 +91,7 @@ All but `with_a_model.py` run offline. `scripts/test-examples.sh` runs them all 
 - [Command line and MCP](docs/CLI.md): use it from a terminal or an AI app
 - [Security](docs/SECURITY.md) and [limits](docs/LIMITS.md): read these before you rely on it
 - [Design](docs/DESIGN.md): how the database works inside
-- [Speed](benchmarks/README.md): a full recall over 20,000 memories takes about 0.3 ms on an Apple M3
+- [Benchmarks](benchmarks/README.md): on LongMemEval, a right chat is in the first 5 results for 98.1% of questions. A full recall over 20,000 memories takes about 0.3 ms on an Apple M3
 
 ## Credits
 

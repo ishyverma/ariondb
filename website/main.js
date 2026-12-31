@@ -302,7 +302,7 @@
       ["Hosted memory", "A hosted service, such as HydraDB", [
         ["Runs on their servers", "Nothing to install or look after", "Runs in your app", "Works offline, and data stays in your folder"],
         ["Built for very large data", "Many machines can share it", "Built for one process", "Each user’s memories must fit in RAM"],
-        ["Ready for production", "Support, and published accuracy scores", "Experimental", "No accuracy scores yet"],
+        ["Ready for production", "Support, and published accuracy scores", "Experimental", "Tested on finding the right chat, not yet on answers"],
       ]],
     ];
     const box = $(".pill"), row = el("div"), over = el("div", { className: "copy-of" }, ...kinds.map((k) => el("span", { textContent: k[0] })));
