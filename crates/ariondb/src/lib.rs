@@ -21,6 +21,7 @@ pub mod api;
 mod audit;
 mod crypto;
 mod db;
+mod embed;
 mod engine;
 mod error;
 mod graph;
@@ -31,6 +32,7 @@ mod types;
 
 pub use audit::AuditEntry;
 pub use db::{Db, Options};
+pub use embed::Embedder;
 pub use engine::Durability;
 pub use error::{Error, Result};
 pub use types::*;
