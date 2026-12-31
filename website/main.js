@@ -24,12 +24,16 @@
       b.id = `${panel.id}-${i}`;
       b.setAttribute("role", "tab");
       b.setAttribute("aria-controls", panel.id);
-      b.onclick = () => set(i, true);
+      b.onclick = () => {
+        box.parentElement.classList.remove("now");
+        set(i, true);
+      };
       b.onkeydown = (e) => {
         const by = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
         const to = by ? (i + by + buttons.length) % buttons.length : { Home: 0, End: buttons.length - 1 }[e.key];
         if (to === undefined) return;
         e.preventDefault();
+        box.parentElement.classList.add("now"); // no motion for the keyboard
         set(to, true);
         buttons[to].focus();
       };
@@ -68,22 +72,29 @@
   marks.forEach((_, s) => spy.observe(s));
 
   // The graph at the top. It walks through the week once, then waits for the visitor.
-  const hero = $("#space"), space = window.memorySpace(hero, data.days);
+  const hero = $("#space"), space = window.memorySpace(hero, data.days, window.ARION_GRAPH);
   {
     const names = { Mon: "Monday", Tue: "Tuesday", Wed: "Wednesday", Thu: "Thursday", Fri: "Friday" };
     const buttons = data.days.map((d, i) => {
       const b = el("button", { type: "button", textContent: d.day });
-      b.onclick = () => {
+      b.onclick = (e) => {
         clearInterval(tour);
+        box.classList.toggle("now", !e.detail); // 0 when pressed with the keyboard
         show(i);
         const known = d.known.map((k) => data.days[k].text).join("; ");
         $(".sr", hero).textContent = `On ${names[d.day]} the agent knew: ${known}.`;
       };
       return b;
     });
-    $(".choices", hero).append(...buttons);
+    const box = $(".choices", hero), mark = $("i", box);
+    box.append(...buttons);
+    let chosen = 0;
+    const slide = () => (mark.style.transform = `translateX(${buttons[chosen].offsetLeft}px) scaleX(${buttons[chosen].offsetWidth})`);
+    new ResizeObserver(slide).observe(box);
     const show = (i) => {
+      chosen = i;
       buttons.forEach((b, n) => b.setAttribute("aria-pressed", n === i));
+      slide();
       space.show(i);
     };
     let day = calm ? data.days.length - 1 : 0, tour = 0;
@@ -282,9 +293,9 @@
     for (const n of small ? [0, 20000, 40000] : [0, 10000, 20000, 30000, 40000]) art.append(svg("text", { x: x(n), y: H - 12, "text-anchor": "middle" }, n.toLocaleString("en")));
     const draw = svg("g", { class: "draw" });
     for (const [key, color, width, name] of [["p95", "#5d8193", 2, "slowest 5%"], ["median", "#14a5c4", 3, "typical"]]) {
-      draw.append(svg("polyline", { points: speed.map((p) => `${x(p.memories)},${y(p[key])}`).join(" "), fill: "none", stroke: color, "stroke-width": width, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+      draw.append(svg("polyline", { points: speed.map((p) => `${x(p.memories)},${y(p[key])}`).join(" "), fill: "none", stroke: color, "stroke-width": width, "stroke-linejoin": "miter" }));
       const end = speed.at(-1);
-      draw.append(svg("circle", { cx: x(end.memories), cy: y(end[key]), r: 5, fill: color }));
+      draw.append(svg("rect", { x: x(end.memories) - 5, y: y(end[key]) - 5, width: 10, height: 10, fill: color }));
       draw.append(svg("text", { class: key === "median" ? "end" : "", x: x(end.memories) + 14, y: y(end[key]) + 5 }, small ? `${end[key].toFixed(2)}` : `${end[key].toFixed(2)} ms, ${name}`));
     }
     art.append(draw);
@@ -316,7 +327,7 @@
     let at = 0;
     const clip = () => {
       const b = buttons[at], all = row.offsetWidth;
-      over.style.clipPath = `inset(0 ${all - b.offsetLeft - b.offsetWidth + row.offsetLeft}px 0 ${b.offsetLeft - row.offsetLeft}px round 6px)`;
+      over.style.clipPath = `inset(0 ${all - b.offsetLeft - b.offsetWidth + row.offsetLeft}px 0 ${b.offsetLeft - row.offsetLeft}px)`;
     };
     tabs(row, $("#versus"), buttons, (i) => {
       at = i;
@@ -405,6 +416,14 @@ arion forget ana --yes > receipt.json  # cannot be undone`,
     const parts = Object.values(code)[i].split(/((?:^|\s)(?:#|\/\/) .*)/m);
     $("#snippet code").replaceChildren(...parts.map((t, n) => (n % 2 ? el("em", { textContent: t }) : t)));
   })(0);
+
+  // The setup prompt can be read before it is copied.
+  {
+    const more = $(".more"), open = (yes) => more.setAttribute("aria-expanded", yes);
+    more.onclick = () => open(more.getAttribute("aria-expanded") !== "true");
+    document.addEventListener("pointerdown", (e) => e.target.closest(".setup") || open(false));
+    document.addEventListener("keydown", (e) => e.key === "Escape" && open(false));
+  }
 
   $$("[data-copy]").forEach((b) => {
     const word = $("span", b);

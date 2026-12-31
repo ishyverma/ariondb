@@ -7,8 +7,9 @@ The answers in the demos come from ArionDB itself. To make them again after chan
 ```sh
 ../bindings/python/.venv/bin/python make_data.py     # answers
 ../bindings/python/.venv/bin/python make_speed.py    # the chart
+../bindings/python/.venv/bin/python make_graph.py    # the graph at the top
 ```
 
 `space.js` draws the graph at the top. `main.js` runs everything else. All motion can be paused on the page, and it stays still for visitors who ask their system for less motion.
 
-Font: Instrument Sans, under the [SIL Open Font License](fonts/OFL.txt).
+Fonts, all under the SIL Open Font License: Instrument Sans ([licence](fonts/OFL.txt)), Geist Pixel and Geist Mono ([licence](fonts/OFL-Geist.txt)).
