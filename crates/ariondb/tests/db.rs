@@ -306,6 +306,39 @@ fn recall_across_scopes_ranks_by_relevance_and_keeps_permissions() {
     assert_eq!(code(db.recall_across(&["good", "long"], q("ana"))), "invalid");
 }
 
+/// Opposite orders, writers and forgetting at once: no deadlock, and no late results.
+#[test]
+fn recall_across_scopes_under_load() {
+    use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+    let d = tempfile::tempdir().unwrap();
+    let db = open(d.path());
+    for _ in 0..15 {
+        for s in ["a", "b"] {
+            db.remember(s, NewMemory::new("fact").readers(&["*"])).unwrap();
+        }
+        let gone = AtomicBool::new(false);
+        std::thread::scope(|t| {
+            for order in [["a", "b"], ["b", "a"], ["a", "b"], ["b", "a"]] {
+                let (db, gone) = (&db, &gone);
+                t.spawn(move || {
+                    for _ in 0..60 {
+                        let was_gone = gone.load(SeqCst);
+                        let r = db.recall_across(&order, Query::new("fact", "me")).unwrap();
+                        assert!(!was_gone || r.iter().all(|r| r.scope == "b"), "read succeeded after forgetting");
+                    }
+                });
+            }
+            t.spawn(|| {
+                for _ in 0..40 {
+                    db.remember("b", NewMemory::new("fact").readers(&["*"])).unwrap();
+                }
+            });
+            db.forget_scope("a").unwrap();
+            gone.store(true, SeqCst);
+        });
+    }
+}
+
 #[test]
 fn documents_are_replaced_as_a_whole() {
     let d = tempfile::tempdir().unwrap();
