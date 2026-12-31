@@ -59,6 +59,10 @@ def test_methods(tmp_path):
         assert db.neighbors("s", "Ana", principals=["s"])[0]["entity"] == "Bo"
         assert db.get("s", a, principals=["s"])["text"] == "Ana likes tea"
         assert len(db.history("s", a, principals=["s"])) == 1
+        assert len(db.add_document("docs", "tea.md", "# Tea\n\nHot.\n\n# Milk\n\nCold.", readers=["*"])) == 2
+        both = db.recall(["s", "docs", "missing"], "tea", principals=["s"], k=2)
+        assert {h["scope"] for h in both} == {"s", "docs"}
+        db.forget_scope("docs")
         db.end("s", a)
         receipt = db.forget_memory("s", a)
         assert db.verify_receipt(receipt, "s")

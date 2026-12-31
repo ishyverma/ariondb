@@ -18,6 +18,9 @@ postcard = { version = "1", default-features = false, features = ["alloc"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror = "2"
+# ring instead of the default TLS backend, which needs CMake and NASM to build.
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
 zeroize = { version = "1", features = ["derive"] }
 
 [dev-dependencies]

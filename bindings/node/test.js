@@ -49,6 +49,10 @@ test("methods", async () => {
   assert.equal((await db.recall("s", { text: "tea", k: 1, ...view }))[0].memory.id, a);
   assert.equal((await db.neighbors("s", "Ana", view))[0].entity, "Bo");
   assert.equal((await db.get("s", a, view)).text, "Ana likes tea");
+  assert.equal((await db.addDocument("docs", { name: "tea.md", text: "# Tea\n\nHot.\n\n# Milk\n\nCold.", readers: ["*"] })).length, 2);
+  const both = await db.recall(["s", "docs", "missing"], { text: "tea", k: 2, ...view });
+  assert.deepEqual(both.map((h) => h.scope).sort(), ["docs", "s"]);
+  await db.forgetScope("docs");
   await db.end("s", a);
   assert.equal((await db.history("s", a, view)).length, 1);
   assert.ok(await db.verifyReceipt(await db.forgetMemory("s", a), "s"));

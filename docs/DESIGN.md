@@ -57,13 +57,21 @@ When a fact ends we do not edit it. We write a small `Closure` beside it: "at ti
 - **Graph, `src/graph.rs`.** Neighbours sit in one flat array (CSR), with a small overlay for new links. Recall starts from entities named in the question or found in the best hits, and walks outwards. Links the caller may not see are never followed, so paths cannot leak them.
 - **Merging, `Index::recall`.** Scores from different searches cannot be compared, but ranks can. *Reciprocal rank fusion* adds `1 / (60 + rank)` from each list. Graph hits count half, because they are indirect evidence.
 
+- **Several scopes, `recall_across` and `merge`.** Each scope is searched alone, then the results are ranked again together by similarity and BM25 score. Ranks from separate scopes cannot be compared: the best of a poor scope may be worse than the tenth of a good one. BM25 depends on each scope's own word counts, so across scopes it is approximate. All scopes stay locked until the results are read, always in name order, so that two calls cannot wait for each other.
+
 Only the texts of the final results are read and decrypted from storage.
 
-## 6. One core, four languages: `src/api.rs`
+## 6. Documents and embeddings: `src/document.rs`, `src/embed.rs`
+
+A document is not a new kind of record. It becomes ordinary memories that carry the document's name, so permissions, time travel and forgetting already work. Adding it again ends the old passages and stores the new ones in one atomic batch.
+
+Vectors are requested *before* any lock is taken. A slow server delays only the caller, and a failed one leaves nothing half-written.
+
+## 7. One core, four languages: `src/api.rs`
 
 Every binding calls the same function: an operation name plus JSON-like arguments. `conformance/cases.json` runs in Rust, Python, Node and Go, so a difference between languages is a failing test. The price is converting arguments, which matters most for long vectors.
 
-## 7. How it is tested
+## 8. How it is tested
 
 | Risk | Test |
 |---|---|
@@ -73,9 +81,10 @@ Every binding calls the same function: an operation name plus JSON-like argument
 | Lost writes | Process killed with SIGKILL 12 times while writing and forgetting |
 | Plaintext on disk | All files searched for known words |
 | Edited audit log | Lines changed, swapped, removed, cut off |
+| Late results or deadlock across scopes | Opposite orders, writers and forgetting at once |
 | Approximate search too approximate | Compared with exact search, with and without filters |
 
-## 8. Decisions worth questioning
+## 9. Decisions worth questioning
 
 - **Indexes live in RAM.** Simple and fast, but it limits scope size. Vectors on disk would be the next big step.
 - **Writes within one scope queue up.** They share a flush only across scopes, or through `remember_many`.

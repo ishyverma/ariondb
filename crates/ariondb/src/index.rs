@@ -13,6 +13,11 @@ const FOREVER: Millis = i64::MAX;
 const MAX_FANOUT: usize = 64;
 const MAX_ENTITIES: usize = 512;
 const NONE: u32 = u32::MAX;
+const RRF: f32 = 60.0;
+
+/// Metadata that marks a memory as a passage of a document.
+pub(crate) const DOCUMENT: &str = "document";
+pub(crate) const PART: &str = "part";
 
 /// A memory as stored on disk (before encryption).
 #[derive(Serialize, Deserialize, Clone)]
@@ -127,6 +132,8 @@ pub(crate) struct Index {
     principals: Names,
     entities: Names,
     relations: Names,
+    /// Passages of each document, old versions included.
+    documents: HashMap<String, Vec<u64>>,
     pub text: TextIndex,
     pub vectors: Hnsw,
     out: Adjacency,
@@ -158,6 +165,9 @@ impl Index {
         let span = Span { recorded_at: r.recorded_at, valid_from: r.valid_from, valid_to: r.valid_to.unwrap_or(FOREVER), closure: None };
         self.docs.push(Doc { id, span, readers, entities, replaces: r.replaces });
         self.slot.insert(id, doc);
+        if let Some(name) = r.metadata.get(DOCUMENT) {
+            self.documents.entry(name.clone()).or_default().push(id);
+        }
     }
 
     pub fn add_link(&mut self, id: u64, r: &LinkRecord) {
@@ -192,6 +202,11 @@ impl Index {
     pub fn reader_names(&self, id: u64) -> Option<Vec<String>> {
         let d = &self.docs[*self.slot.get(&id)? as usize];
         Some(d.readers.iter().map(|r| self.principals.names[*r as usize].clone()).collect())
+    }
+    /// Current passages of a document.
+    pub fn open_passages(&self, name: &str) -> Vec<u64> {
+        let all = self.documents.get(name).into_iter().flatten().copied();
+        all.filter(|id| self.memory_span(*id).is_some_and(|s| s.closure.is_none())).collect()
     }
     /// Open links `from --relation--> *`.
     pub fn open_links(&self, from: &str, relation: &str) -> Vec<u64> {
@@ -332,7 +347,6 @@ impl Index {
     /// Runs vector, keyword and graph search and merges them with reciprocal rank
     /// fusion: each list gives 1 / (60 + rank), so no score scales need to match.
     pub fn recall(&self, eye: &Eye, q: &Query, unit: Option<&[f32]>) -> Vec<Found> {
-        const RRF: f32 = 60.0;
         let wide = (q.k * 4).max(50);
         let mut found: HashMap<u32, (f32, Why)> = HashMap::new();
         if let Some(v) = unit {
@@ -383,10 +397,34 @@ impl Index {
         hits.sort_unstable_by(|a, b| b.cmp(a));
         for (r, h) in hits.iter().take(wide).enumerate() {
             let f = found.entry(h.id).or_default();
-            f.0 += 0.5 / (60.0 + r as f32 + 1.0); // graph evidence is indirect, so it counts half
+            f.0 += 0.5 / (RRF + r as f32 + 1.0); // graph evidence is indirect, so it counts half
             f.1.graph_rank = Some(r + 1);
             f.1.path = self.path(&steps, best[&h.id].1);
         }
+    }
+}
+
+/// Merges results of several scopes. Their scores only compare places within one scope,
+/// so everything is ranked again by the values that mean the same everywhere.
+pub(crate) fn merge(mut all: Vec<Recalled>, k: usize) -> Vec<Recalled> {
+    all.iter_mut().for_each(|r| r.score = 0.0);
+    rerank(&mut all, 1.0, |w| w.similarity, |w| &mut w.vector_rank);
+    rerank(&mut all, 1.0, |w| w.bm25, |w| &mut w.keyword_rank);
+    rerank(&mut all, 0.5, |w| w.graph_rank.map(|r| -(r as f32)), |w| &mut w.graph_rank);
+    all.sort_by(|a, b| b.score.total_cmp(&a.score)); // stable: ties keep the order of the scopes
+    all.truncate(k);
+    all
+}
+fn rerank(all: &mut [Recalled], weight: f32, value: fn(&Why) -> Option<f32>, rank: fn(&mut Why) -> &mut Option<usize>) {
+    let mut order: Vec<_> = all.iter().enumerate().filter_map(|(i, r)| Some((value(&r.why)?, i))).collect();
+    order.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let mut place = 0;
+    for (n, (v, i)) in order.iter().enumerate() {
+        if n == 0 || *v != order[n - 1].0 {
+            place = n + 1; // equal values share a place
+        }
+        all[*i].score += weight / (RRF + place as f32);
+        *rank(&mut all[*i].why) = Some(place);
     }
 }
 

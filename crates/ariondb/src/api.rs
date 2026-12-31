@@ -80,6 +80,10 @@ impl Handle {
                 a.done()?;
                 out(db.remember_many(&s, items)?)
             }
+            "add_document" => {
+                let s: String = a.take("scope")?;
+                out(db.add_document(&s, a.rest()?)?)
+            }
             "link" => {
                 let s: String = a.take("scope")?;
                 out(db.link(&s, a.rest()?)?)
@@ -90,8 +94,11 @@ impl Handle {
                 out(db.end(&s, id, at)?)
             }
             "recall" => {
-                let s: String = a.take("scope")?;
-                out(db.recall(&s, a.rest()?)?)
+                let scopes: Vec<String> = match a.or("scopes", None)? {
+                    Some(all) => all,
+                    None => vec![a.take("scope")?],
+                };
+                out(db.recall_across(&scopes.iter().map(String::as_str).collect::<Vec<_>>(), a.rest()?)?)
             }
             "neighbors" => {
                 let (s, e): (String, String) = (a.take("scope")?, a.take("entity")?);

@@ -1,10 +1,13 @@
 mod mcp;
 
-use ariondb::{Db, Memory, NewLink, NewMemory, Query, Receipt, Result, View};
+use ariondb::{Db, Embedder, Memory, NewDocument, NewLink, NewMemory, Options, Query, Receipt, Result, View};
 use clap::{Args, Parser, Subcommand};
 use std::path::PathBuf;
 
 /// ArionDB: memory for AI agents. The passphrase is read from ARION_KEY.
+///
+/// To search by meaning, set ARION_EMBED_URL (e.g. http://localhost:11434/v1) and
+/// ARION_EMBED_MODEL, plus ARION_EMBED_KEY if the server wants one.
 #[derive(Parser)]
 #[command(name = "arion", version)]
 struct Cli {
@@ -45,10 +48,25 @@ enum Cmd {
         #[arg(long)]
         replaces: Option<u64>,
     },
+    /// Split text or Markdown files into passages and store them. Adding a file again replaces it
+    Add {
+        scope: String,
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        /// Entity they are about (repeatable)
+        #[arg(long)]
+        about: Vec<String>,
+        /// Who may read them (repeatable)
+        #[arg(long)]
+        reader: Vec<String>,
+    },
     /// Search memories
     Recall {
         scope: String,
         query: String,
+        /// Another scope to search at the same time (repeatable)
+        #[arg(long)]
+        also: Vec<String>,
         #[arg(short, default_value_t = 5)]
         k: usize,
         #[command(flatten)]
@@ -127,19 +145,36 @@ fn pretty(v: &impl serde::Serialize) {
 
 fn run(cli: Cli) -> Result<()> {
     let key = std::env::var("ARION_KEY").map_err(|_| ariondb::Error::Invalid("set the passphrase in ARION_KEY".into()))?;
-    let db = Db::open(&cli.db, &key)?;
+    let var = |name| std::env::var(name).ok().filter(|v| !v.is_empty());
+    let embedder = match (var("ARION_EMBED_URL"), var("ARION_EMBED_MODEL")) {
+        (Some(url), Some(model)) => Some(Embedder { url, model, key: var("ARION_EMBED_KEY") }),
+        (None, None) => None,
+        _ => return Err(ariondb::Error::Invalid("set both ARION_EMBED_URL and ARION_EMBED_MODEL, or neither".into())),
+    };
+    let db = Db::open_with(&cli.db, &key, Options { embedder, ..Default::default() })?;
     match cli.cmd {
         Cmd::Remember { scope, text, about, reader, replaces } => {
             let m = NewMemory { text, entities: about, readers: reader, replaces, ..Default::default() };
             println!("#{}", db.remember(&scope, m)?);
         }
-        Cmd::Recall { scope, query, k, asker } => {
+        Cmd::Add { scope, files, about, reader } => {
+            for f in files {
+                let text = std::fs::read_to_string(&f).map_err(|e| ariondb::Error::Invalid(format!("{}: {e}", f.display())))?;
+                let d = NewDocument { name: f.display().to_string(), text, entities: about.clone(), readers: reader.clone(), ..Default::default() };
+                println!("{}: {} passages", f.display(), db.add_document(&scope, d)?.len());
+            }
+        }
+        Cmd::Recall { scope, query, also, k, asker } => {
             let v = asker.view(&scope);
-            let hits = db.recall(&scope, Query { text: query, k, principals: v.principals, as_of: v.as_of, ..Default::default() })?;
+            let scopes: Vec<_> = std::iter::once(&scope).chain(&also).map(String::as_str).collect();
+            let hits = db.recall_across(&scopes, Query { text: query, k, principals: v.principals, as_of: v.as_of, ..Default::default() })?;
             if hits.is_empty() {
                 println!("nothing found");
             }
             for h in hits {
+                if !also.is_empty() {
+                    print!("{} ", h.scope);
+                }
                 show(&h.memory);
                 let mut why = vec![];
                 if let Some(r) = h.why.vector_rank {

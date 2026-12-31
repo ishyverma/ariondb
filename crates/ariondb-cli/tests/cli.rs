@@ -32,6 +32,20 @@ fn remember_correct_forget() {
 }
 
 #[test]
+fn add_files_and_search_two_scopes() {
+    let d = tempfile::tempdir().unwrap();
+    let db = &d.path().join("m");
+    let file = d.path().join("refunds.md");
+    let path = file.to_str().unwrap();
+    std::fs::write(&file, "# Refunds\n\nWithin 30 days.\n\n## Annual plans\n\nPro rata.").unwrap();
+    assert!(ok(db, &["add", "docs", path, "--reader", "*"]).contains("2 passages"));
+    ok(db, &["remember", "ana", "Ana asked about refunds"]);
+    let r = ok(db, &["recall", "ana", "refunds", "--also", "docs"]);
+    assert!(r.contains("ana #1 Ana asked") && r.contains("docs #1 Refunds"), "{r}");
+    assert!(!arion(db, &["add", "docs", "missing.md"], "").status.success());
+}
+
+#[test]
 fn mcp_is_pinned_to_one_scope_and_identity() {
     let d = tempfile::tempdir().unwrap();
     let db = &d.path().join("m");

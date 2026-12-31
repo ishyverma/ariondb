@@ -8,6 +8,26 @@ export interface Options {
   audit_reads?: boolean;
   memtable_mb?: number;
   cache_mb?: number;
+  /** Makes a vector for every memory and question that comes without one. */
+  embedder?: Embedder;
+}
+/** Any server with an OpenAI-style /embeddings address. Texts and questions are sent to it. */
+export interface Embedder {
+  /** Address without "/embeddings", e.g. "http://localhost:11434/v1". */
+  url: string;
+  model: string;
+  key?: string;
+}
+export interface NewDocument {
+  /** Adding the same name again replaces the document. ".md" files are split at headings. */
+  name: string;
+  text: string;
+  entities?: string[];
+  readers?: string[];
+  source?: string;
+  metadata?: Record<string, string>;
+  /** Longest passage, in characters. Default 1000. */
+  passage_chars?: number;
 }
 export interface NewMemory {
   text: string;
@@ -61,6 +81,8 @@ export interface Memory {
   replaced_by: number | null;
 }
 export interface Recalled {
+  /** Where it was found. Memory ids are only unique within a scope. */
+  scope: string;
   score: number;
   why: {
     vector_rank: number | null;
@@ -95,7 +117,7 @@ export interface AuditEntry {
 }
 export type ErrorCode =
   | "io" | "corruption" | "wrong_key" | "locked" | "closed" | "scope_not_found"
-  | "not_found" | "permission_required" | "invalid" | "poisoned";
+  | "not_found" | "permission_required" | "invalid" | "poisoned" | "embedding";
 
 export class ArionError extends Error {
   code: ErrorCode;
@@ -108,9 +130,11 @@ export class Db {
   call(op: string, args?: Record<string, unknown>): Promise<unknown>;
   remember(scope: string, memory: string | NewMemory): Promise<number>;
   rememberMany(scope: string, items: NewMemory[]): Promise<number[]>;
+  addDocument(scope: string, document: NewDocument): Promise<number[]>;
   link(scope: string, link: NewLink): Promise<number>;
   end(scope: string, id: number, at?: Millis): Promise<null>;
-  recall(scope: string, query: Query): Promise<Recalled[]>;
+  /** Searches one scope, or several together. In a list, scopes that do not exist are skipped. */
+  recall(scope: string | string[], query: Query): Promise<Recalled[]>;
   neighbors(scope: string, entity: string, options: View & { hops?: number; limit?: number }): Promise<Neighbor[]>;
   get(scope: string, id: number, view: View): Promise<Memory>;
   history(scope: string, id: number, view: View): Promise<Memory[]>;

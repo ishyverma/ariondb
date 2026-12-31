@@ -284,3 +284,152 @@ fn nothing_leaks_after_forget_returns() {
         });
     }
 }
+
+#[test]
+fn recall_across_scopes_ranks_by_relevance_and_keeps_permissions() {
+    let d = tempfile::tempdir().unwrap();
+    let db = open(d.path());
+    let v = |a: f32, b: f32| vec![a, b];
+    db.remember("weak", NewMemory::new("one").readers(&["*"]).vector(v(0.1, 1.0))).unwrap();
+    db.remember("weak", NewMemory::new("two").readers(&["*"]).vector(v(0.0, 1.0))).unwrap();
+    db.remember("good", NewMemory::new("three").readers(&["ana"]).vector(v(1.0, 0.0))).unwrap();
+    db.remember("good", NewMemory::new("four").readers(&["*"]).vector(v(1.0, 0.2))).unwrap();
+    let q = |who: &str| Query { vector: Some(v(1.0, 0.0)), k: 3, ..Query::new("", who) };
+    // "one" is the best of its scope, but both facts of the other scope are closer.
+    let r = db.recall_across(&["weak", "good", "weak", "none"], q("ana")).unwrap();
+    assert_eq!(texts(&r), ["three", "four", "one"]);
+    assert_eq!(r.iter().map(|r| r.why.vector_rank.unwrap()).collect::<Vec<_>>(), [1, 2, 3]);
+    assert_eq!((r[0].scope.as_str(), r[2].scope.as_str()), ("good", "weak"));
+    assert_eq!(texts(&db.recall_across(&["weak", "good"], q("bob")).unwrap()), ["four", "one", "two"]);
+    assert_eq!(code(db.recall_across(&["good", "weak"], Query { principals: vec![], ..q("x") })), "permission_required");
+    db.remember("long", NewMemory::new("x").vector(vec![1.0; 3])).unwrap();
+    assert_eq!(code(db.recall_across(&["good", "long"], q("ana"))), "invalid");
+}
+
+/// Opposite orders, writers and forgetting at once: no deadlock, and no late results.
+#[test]
+fn recall_across_scopes_under_load() {
+    use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+    let d = tempfile::tempdir().unwrap();
+    let db = open(d.path());
+    for _ in 0..15 {
+        for s in ["a", "b"] {
+            db.remember(s, NewMemory::new("fact").readers(&["*"])).unwrap();
+        }
+        let gone = AtomicBool::new(false);
+        std::thread::scope(|t| {
+            for order in [["a", "b"], ["b", "a"], ["a", "b"], ["b", "a"]] {
+                let (db, gone) = (&db, &gone);
+                t.spawn(move || {
+                    for _ in 0..60 {
+                        let was_gone = gone.load(SeqCst);
+                        let r = db.recall_across(&order, Query::new("fact", "me")).unwrap();
+                        assert!(!was_gone || r.iter().all(|r| r.scope == "b"), "read succeeded after forgetting");
+                    }
+                });
+            }
+            t.spawn(|| {
+                for _ in 0..40 {
+                    db.remember("b", NewMemory::new("fact").readers(&["*"])).unwrap();
+                }
+            });
+            db.forget_scope("a").unwrap();
+            gone.store(true, SeqCst);
+        });
+    }
+}
+
+#[test]
+fn documents_are_replaced_as_a_whole() {
+    let d = tempfile::tempdir().unwrap();
+    let doc = |text: &str| NewDocument { name: "faq.md".into(), text: text.into(), readers: vec!["*".into()], ..Default::default() };
+    let ask = |db: &Db, t| {
+        let r = db.recall("s", Query { as_of: t, ..Query::new("answer", "me") }).unwrap();
+        let mut r: Vec<_> = r.into_iter().map(|r| r.memory.text).collect();
+        r.sort();
+        r
+    };
+    let db = open(d.path());
+    // Same source, but not a passage: it must survive.
+    db.remember("s", NewMemory { source: Some("faq.md".into()), ..NewMemory::new("answer by hand").readers(&["*"]) }).unwrap();
+    db.add_document("s", doc("# A\n\nanswer one\n\n# B\n\nanswer two")).unwrap();
+    tick();
+    let before = db.audit(1).unwrap()[0].at + 1;
+    tick();
+    drop(db);
+    let db = open(d.path()); // the passages must be known after a reopen too
+    db.add_document("s", doc("# A\n\nanswer three")).unwrap();
+    assert_eq!(ask(&db, None), ["A\n\nanswer three", "answer by hand"]);
+    assert_eq!(ask(&db, Some(before)), ["A\n\nanswer one", "B\n\nanswer two", "answer by hand"]);
+    let marked = NewDocument { metadata: [("part".to_string(), "9".to_string())].into(), ..doc("x") };
+    assert_eq!(code(db.add_document("s", marked)), "invalid");
+}
+
+/// A tiny embedding server: money words point one way, everything else the other.
+fn embedding_server() -> (String, std::sync::mpsc::Receiver<serde_json::Value>) {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/v1/", l.local_addr().unwrap());
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for c in l.incoming() {
+            let mut c = BufReader::new(c.unwrap());
+            let (mut len, mut auth, mut line) = (0, false, String::new());
+            while c.read_line(&mut line).unwrap() > 2 {
+                let h = line.to_lowercase();
+                len = h.strip_prefix("content-length:").map_or(len, |v| v.trim().parse().unwrap());
+                auth |= h.trim() == "authorization: bearer sesame";
+                line.clear();
+            }
+            let mut body = vec![0; len];
+            c.read_exact(&mut body).unwrap();
+            let req: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            let vectors = req["input"].as_array().unwrap().iter().enumerate().map(|(i, t)| {
+                let money = ["refund", "money"].iter().any(|w| t.as_str().unwrap().contains(w));
+                serde_json::json!({"index": i, "embedding": if money { [1.0, 0.1] } else { [0.1, 1.0] }})
+            });
+            // Reversed on purpose: the index decides the order, not the position.
+            let (status, out) = match req["model"].as_str().unwrap() {
+                "good" if auth => ("200 OK", serde_json::json!({"data": vectors.rev().collect::<Vec<_>>()})),
+                "short" => ("200 OK", serde_json::json!({"data": []})),
+                _ => ("401 Unauthorized", serde_json::json!({"error": {"message": "bad key"}})),
+            };
+            let _ = tx.send(req);
+            let out = out.to_string();
+            write!(c.get_mut(), "HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{out}", out.len()).unwrap();
+        }
+    });
+    (url, rx)
+}
+
+#[test]
+fn embedder_makes_vectors_for_memories_and_questions() {
+    let (url, seen) = embedding_server();
+    let d = tempfile::tempdir().unwrap();
+    let with = |model: &str| {
+        let e = Embedder { url: url.clone(), model: model.into(), key: Some("sesame".into()) };
+        assert!(!format!("{e:?}").contains("sesame"));
+        Db::open_with(d.path(), "pw", Options { embedder: Some(e), ..fast() })
+    };
+    let db = with("good").unwrap();
+    let mut items: Vec<_> = (0..70).map(|i| NewMemory::new(format!("note {i}"))).collect();
+    items[66] = NewMemory::new("refund approved");
+    db.remember_many("s", items).unwrap();
+    assert_eq!(seen.try_iter().map(|r| r["input"].as_array().unwrap().len()).collect::<Vec<_>>(), [64, 6]);
+    // No word in common: only the vector can find it.
+    let r = db.recall("s", Query { k: 1, ..Query::new("money back?", "s") }).unwrap();
+    assert_eq!((texts(&r), r[0].why.keyword_rank), (vec!["refund approved"], None));
+    seen.try_iter().for_each(drop);
+    db.recall("s", Query { vector: Some(vec![1.0, 0.0]), ..Query::new("x", "s") }).unwrap();
+    assert_eq!(seen.try_iter().count(), 0, "a given vector is used as it is");
+    drop(db);
+    for (model, message) in [("bad", "401 Unauthorized: bad key"), ("short", "too few")] {
+        let db = with(model).unwrap();
+        let e = db.remember("new", NewMemory::new("text")).unwrap_err();
+        assert!(e.code() == "embedding" && e.to_string().contains(message), "{e}");
+        assert_eq!(db.scopes(), ["s"], "a failed write leaves nothing behind");
+    }
+    let bad = Options { embedder: Some(Embedder { url: "localhost".into(), model: "m".into(), key: None }), ..fast() };
+    assert_eq!(Db::open_with(d.path().join("x"), "pw", bad).err().unwrap().code(), "invalid");
+    assert!(!holds(d.path(), "sesame"));
+}

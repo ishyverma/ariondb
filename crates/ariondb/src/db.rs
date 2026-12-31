@@ -1,5 +1,7 @@
 use crate::audit::{Audit, AuditEntry};
 use crate::crypto::{random, Contents, Key, Keyring, ScopeKey};
+use crate::document;
+use crate::embed::{Client, Embedder};
 use crate::engine::{Batch, Durability, Engine, EngineOptions};
 use crate::error::{corrupt, invalid, Error, Result};
 use crate::hnsw::dot;
@@ -40,10 +42,12 @@ pub struct Options {
     pub audit_reads: bool,
     pub memtable_mb: usize,
     pub cache_mb: usize,
+    /// Makes a vector for every memory and question that comes without one.
+    pub embedder: Option<Embedder>,
 }
 impl Default for Options {
     fn default() -> Self {
-        Options { durability: Durability::Full, audit_reads: true, memtable_mb: 32, cache_mb: 64 }
+        Options { durability: Durability::Full, audit_reads: true, memtable_mb: 32, cache_mb: 64, embedder: None }
     }
 }
 
@@ -69,6 +73,7 @@ pub struct Db {
     scopes: Mutex<HashMap<String, Arc<Slot>>>,
     audit: Mutex<Audit>,
     clock: AtomicI64,
+    embedder: Option<Client>,
     opts: Options,
     _lock: File,
 }
@@ -120,6 +125,7 @@ impl Db {
         if !(1..=1024).contains(&opts.memtable_mb) || opts.cache_mb > 1 << 20 {
             return Err(invalid("memtable_mb must be 1 to 1024 and cache_mb at most 1048576"));
         }
+        let embedder = opts.embedder.clone().map(Client::new).transpose()?;
         let dir = path.as_ref();
         std::fs::create_dir_all(dir)?;
         #[cfg(unix)]
@@ -148,6 +154,7 @@ impl Db {
             scopes: Mutex::default(),
             audit: Mutex::new(audit),
             clock: AtomicI64::new(0),
+            embedder,
             opts,
             _lock: lock,
         })
@@ -274,6 +281,45 @@ impl Db {
 
     /// Stores many memories as one atomic write: all of them or none.
     pub fn remember_many(&self, scope: &str, items: Vec<NewMemory>) -> Result<Vec<u64>> {
+        self.store(scope, items, None)
+    }
+
+    /// Splits a document into passages and stores each as a memory. If the scope already
+    /// has a document with this name, its passages end in the same atomic write.
+    pub fn add_document(&self, scope: &str, d: NewDocument) -> Result<Vec<u64>> {
+        check_name("document name", &d.name)?;
+        let max = d.passage_chars.unwrap_or(1000);
+        if !document::PASSAGE.contains(&max) {
+            return Err(invalid("passage_chars must be 100 to 20000"));
+        }
+        if d.text.len() > 16 << 20 {
+            return Err(invalid("a document must be at most 16 MiB"));
+        }
+        if d.metadata.contains_key(DOCUMENT) || d.metadata.contains_key(PART) {
+            return Err(invalid("the metadata names \"document\" and \"part\" are set by add_document"));
+        }
+        let lower = d.name.to_lowercase();
+        let parts = document::split(&d.text, lower.ends_with(".md") || lower.ends_with(".markdown"), max);
+        if parts.is_empty() {
+            return Err(invalid("the document has no text"));
+        }
+        let items = parts.into_iter().enumerate().map(|(n, text)| {
+            let mut metadata = d.metadata.clone();
+            metadata.insert(DOCUMENT.into(), d.name.clone());
+            metadata.insert(PART.into(), (n + 1).to_string());
+            NewMemory {
+                text,
+                entities: d.entities.clone(),
+                readers: d.readers.clone(),
+                source: Some(d.source.clone().unwrap_or_else(|| d.name.clone())),
+                metadata,
+                ..Default::default()
+            }
+        });
+        self.store(scope, items.collect(), Some(&d.name))
+    }
+
+    fn store(&self, scope: &str, items: Vec<NewMemory>, document: Option<&str>) -> Result<Vec<u64>> {
         if items.is_empty() {
             return Ok(vec![]);
         }
@@ -314,6 +360,17 @@ impl Db {
                 replaces: m.replaces,
             });
         }
+        // Before any lock is taken: the server may be slow.
+        if let Some(e) = &self.embedder {
+            let mut bare: Vec<_> = records.iter_mut().filter(|r| r.vector.is_none()).collect();
+            let vectors = e.embed(&bare.iter().map(|r| r.text.as_str()).collect::<Vec<_>>())?;
+            for (r, v) in bare.iter_mut().zip(vectors) {
+                if *dim.get_or_insert(v.len()) != v.len() {
+                    return Err(invalid("vectors in one scope must have the same length"));
+                }
+                r.vector = Some(unit(&v)?);
+            }
+        }
         let s = self.scope(scope, true)?;
         let mut w = s.writer.lock();
         // Taken again under the lock so that times never run backwards within a scope.
@@ -326,6 +383,11 @@ impl Db {
                 return Err(invalid(format!("this scope uses vectors of length {}", ix.vectors.dim)));
             }
             let (mut ids, mut closures) = (vec![], HashMap::new());
+            for old in document.map(|d| ix.open_passages(d)).unwrap_or_default() {
+                let c = Closure { closed_at: now, valid_to: records[0].valid_from, by: None };
+                seal(&mut batch, key, MEMORY_END, old, &c)?;
+                closures.insert(old, c);
+            }
             for (n, r) in records.iter_mut().enumerate() {
                 let id = w.next_id + n as u64;
                 r.recorded_at = now;
@@ -500,6 +562,13 @@ impl Db {
 
     /// Finds the most relevant memories the caller may see.
     pub fn recall(&self, scope: &str, q: Query) -> Result<Vec<Recalled>> {
+        self.recall_across(&[scope], q)
+    }
+
+    /// Searches several scopes and returns one ranked list, such as shared knowledge
+    /// together with one user's memories. Scopes that do not exist are skipped, because
+    /// a new user has none yet; it is an error only if none of them exists.
+    pub fn recall_across(&self, scopes: &[&str], q: Query) -> Result<Vec<Recalled>> {
         if q.principals.is_empty() {
             return Err(Error::PermissionRequired);
         }
@@ -509,22 +578,53 @@ impl Db {
         if q.vector.is_none() && q.text.trim().is_empty() {
             return Err(invalid("give a text, a vector, or both"));
         }
-        let unit = q.vector.as_deref().map(unit).transpose()?;
-        let s = self.scope(scope, false)?;
+        if scopes.is_empty() || scopes.len() > 100 {
+            return Err(invalid("give 1 to 100 scopes"));
+        }
+        let mut open = vec![];
+        for (n, name) in scopes.iter().enumerate() {
+            match self.scope(name, false) {
+                Ok(_) if scopes[..n].contains(name) => {}
+                Ok(s) => open.push((n, *name, s)),
+                Err(Error::ScopeNotFound) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        if open.is_empty() {
+            return Err(Error::ScopeNotFound);
+        }
+        let unit = match (&q.vector, &self.embedder) {
+            (Some(v), _) => Some(unit(v)?),
+            (None, Some(e)) => e.embed(&[&q.text])?.first().map(|v| unit(v)).transpose()?,
+            _ => None,
+        };
+        // Always locked in the same order, or two calls could each wait for the other.
+        open.sort_unstable_by_key(|(_, name, _)| *name);
         // Held until the results are decrypted, so forgetting waits for running reads
         // and nothing can be returned after it.
-        let ix = s.index.read();
-        let key = ix.key()?;
-        if unit.as_ref().is_some_and(|v| ix.vectors.dim != 0 && v.len() != ix.vectors.dim) {
-            return Err(invalid(format!("this scope uses vectors of length {}", ix.vectors.dim)));
+        let mut held: Vec<_> = open.iter().map(|(n, name, s)| (*n, *name, s.index.read())).collect();
+        held.retain(|(.., ix)| ix.key.is_some()); // forgotten a moment ago
+        if held.is_empty() {
+            return Err(Error::ScopeNotFound);
         }
-        let eye = ix.eye(&q.view(), self.now())?;
-        let found = ix.recall(&eye, &q, unit.as_deref());
-        let out = found
-            .into_iter()
-            .map(|f| Ok(Recalled { score: f.score, why: f.why, memory: self.fetch(&ix, f.id, q.as_of)? }))
-            .collect::<Result<Vec<_>>>()?;
-        self.log_read("recall", key, &q.principals, out.len())?;
+        held.sort_unstable_by_key(|(n, ..)| *n);
+        let (mut out, now) = (vec![], self.now());
+        for (_, name, ix) in &held {
+            if unit.as_ref().is_some_and(|v| ix.vectors.dim != 0 && v.len() != ix.vectors.dim) {
+                return Err(invalid(format!("scope {name} uses vectors of length {}", ix.vectors.dim)));
+            }
+            let eye = ix.eye(&q.view(), now)?;
+            for f in ix.recall(&eye, &q, unit.as_deref()) {
+                let memory = self.fetch(ix, f.id, q.as_of)?;
+                out.push(Recalled { scope: name.to_string(), score: f.score, why: f.why, memory });
+            }
+        }
+        if held.len() > 1 {
+            out = merge(out, q.k);
+        }
+        for (_, name, ix) in &held {
+            self.log_read("recall", ix.key()?, &q.principals, out.iter().filter(|r| r.scope == *name).count())?;
+        }
         Ok(out)
     }
 
