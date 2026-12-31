@@ -1,10 +1,13 @@
 mod mcp;
 
-use ariondb::{Db, Memory, NewLink, NewMemory, Query, Receipt, Result, View};
+use ariondb::{Db, Embedder, Memory, NewLink, NewMemory, Options, Query, Receipt, Result, View};
 use clap::{Args, Parser, Subcommand};
 use std::path::PathBuf;
 
 /// ArionDB: memory for AI agents. The passphrase is read from ARION_KEY.
+///
+/// To search by meaning, set ARION_EMBED_URL (e.g. http://localhost:11434/v1) and
+/// ARION_EMBED_MODEL, plus ARION_EMBED_KEY if the server wants one.
 #[derive(Parser)]
 #[command(name = "arion", version)]
 struct Cli {
@@ -127,7 +130,13 @@ fn pretty(v: &impl serde::Serialize) {
 
 fn run(cli: Cli) -> Result<()> {
     let key = std::env::var("ARION_KEY").map_err(|_| ariondb::Error::Invalid("set the passphrase in ARION_KEY".into()))?;
-    let db = Db::open(&cli.db, &key)?;
+    let var = |name| std::env::var(name).ok().filter(|v| !v.is_empty());
+    let embedder = match (var("ARION_EMBED_URL"), var("ARION_EMBED_MODEL")) {
+        (Some(url), Some(model)) => Some(Embedder { url, model, key: var("ARION_EMBED_KEY") }),
+        (None, None) => None,
+        _ => return Err(ariondb::Error::Invalid("set both ARION_EMBED_URL and ARION_EMBED_MODEL, or neither".into())),
+    };
+    let db = Db::open_with(&cli.db, &key, Options { embedder, ..Default::default() })?;
     match cli.cmd {
         Cmd::Remember { scope, text, about, reader, replaces } => {
             let m = NewMemory { text, entities: about, readers: reader, replaces, ..Default::default() };
