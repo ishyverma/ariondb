@@ -240,7 +240,7 @@ section:focus { outline: none; }
 .langs [aria-selected=true] { color: var(--text); }
 .copy { position: absolute; right: 6px; top: 6px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: none; transition: transform var(--quick) var(--out), background-color var(--quick) ease; }
 .copy .copy-icon { margin: 0; }
-pre { min-height: 449px; margin-top: 6px; padding: 20px 24px 24px 0; overflow-x: auto; background: var(--ink); font-size: 15px; line-height: 1.8; tab-size: 2; }
+pre { margin-top: 6px; padding: 20px 24px 24px 0; overflow-x: auto; background: var(--ink); font-size: 15px; line-height: 1.8; tab-size: 2; }
 pre code { display: block; width: max-content; font-size: 1em; counter-reset: line; }
 .ln { display: block; counter-increment: line; }
 .ln::before { content: counter(line); display: inline-block; width: 52px; padding-right: 24px; text-align: right; color: #6f645f; user-select: none; }
@@ -255,7 +255,7 @@ pre code { display: block; width: max-content; font-size: 1em; counter-reset: li
 .screen canvas[aria-hidden] { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .screen.plain { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='36' fill='%23ff571a'%3E%3Cpath d='M3 3h12v12H3z' opacity='.5'/%3E%3Cpath d='M23 5h8v8h-8zM5 23h8v8H5z' opacity='.35'/%3E%3Cpath d='M25 25h4v4h-4z' opacity='.5'/%3E%3C/svg%3E") 50% 0 #120e0d; }
 .window { position: relative; z-index: 1; padding: 40px 48px; border: 1px solid var(--orange); background: var(--ink); }
-#start { margin-top: 48px; padding-block: 96px; }
+#start { margin-top: 48px; padding-block: 84px 56px; }
 #start .window { width: min(920px, 100% - 80px); padding-block: 48px 36px; }
 .hero::after, #start::before { content: ""; position: absolute; left: 0; right: 0; height: 36px; background: var(--dissolve) 50% -12px / 48px 48px repeat-x; pointer-events: none; }
 #start::before { bottom: 100%; transform: scaleY(-1); }
@@ -330,7 +330,7 @@ footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; g
   .rows b { font-size: 18px; }
   .vault { padding: 26px 20px; }
   .facts li { font-size: 17px; }
-  pre { min-height: 380px; font-size: 13px; }
+  pre { font-size: 13px; }
   .ln::before { width: 36px; padding-right: 14px; }
   .langs button { padding: 0 12px; }
   .stage::before { inset: 0; }

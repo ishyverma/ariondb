@@ -63,17 +63,6 @@
     return set;
   }
 
-  // The orange screens at both ends of the page. Without a graphics card they show a still pattern.
-  const CELL = 18; // pixels
-  $$(".screen").forEach((box) => {
-    const { clientWidth: w, clientHeight: h } = box, narrow = Math.min(1, w / h / 1.5);
-    const live = window.FaultyTerminal?.(box, {
-      tint: "#ff571a", scale: 1.2, gridMul: [w / narrow / (18 * CELL), h / (18 * CELL)], digitSize: 1.3, timeScale: 0.2, scanlineIntensity: 0.4,
-      curvature: 0.06, brightness: 0.5, mouseStrength: 0.15, flickerAmount: 0, clickEffect: "none", dpr: 1, pause: calm,
-    });
-    box.classList.toggle("plain", !live);
-  });
-
   // The first heading decodes itself once. Each letter is only swapped for others of the same width, so nothing around them moves.
   const twins = {};
   const measure = () => {
@@ -443,13 +432,36 @@ arion forget ana --yes > receipt.json  # cannot be undone`,
     const box = $(".langs"), mark = $("i", box), buttons = Object.keys(code).map((k) => el("button", { textContent: k }));
     let at = 0;
     const slide = () => (mark.style.transform = `translateX(${buttons[at].offsetLeft}px) scaleX(${buttons[at].offsetWidth})`);
-    tabs(box, $("#snippet"), buttons, (i) => {
+    const sheet = $("#snippet"), section = $("#start"), count = (text) => text.split("\n").length;
+    tabs(box, sheet, buttons, (i, byUser) => {
+      const before = sheet.offsetHeight;
       at = i;
       slide();
-      $("#snippet code").replaceChildren(...Object.values(code)[i].split("\n").map(paint));
-      $("#snippet").scrollLeft = 0;
+      $("code", sheet).replaceChildren(...Object.values(code)[i].split("\n").map(paint));
+      sheet.scrollLeft = 0;
+      // The window fits its code. It glides to the new height, except for the keyboard.
+      if (byUser && !calm && !box.parentElement.classList.contains("now")) {
+        sheet.animate({ height: [`${before}px`, `${sheet.offsetHeight}px`] }, { duration: 250, easing: "cubic-bezier(.22, 1, .36, 1)" });
+      }
     })(0);
+    // The section keeps room for the longest code, so the page below stays where it is.
+    const longest = Math.max(...Object.values(code).map(count));
+    let wide = 0;
+    const reserve = () => {
+      slide();
+      if (section.clientWidth === wide) return;
+      wide = section.clientWidth;
+      section.style.minHeight = "";
+      const spare = longest - count(Object.values(code)[at]);
+      section.style.minHeight = `${section.offsetHeight + spare * parseFloat(getComputedStyle(sheet).lineHeight)}px`;
+    };
+    reserve();
+    new ResizeObserver(reserve).observe(section);
     new ResizeObserver(slide).observe(box);
+    document.fonts.ready.then(() => {
+      wide = 0;
+      reserve();
+    });
   }
 
   // The setup prompt: copy it, or open it in a chat.
@@ -502,4 +514,15 @@ arion forget ana --yes > receipt.json  # cannot be undone`,
       }, 2000);
     };
   }
+
+  // The orange screens at both ends of the page. Without a graphics card they show a still pattern.
+  const CELL = 18; // pixels
+  $$(".screen").forEach((box) => {
+    const { clientWidth: w, clientHeight: h } = box, narrow = Math.min(1, w / h / 1.5);
+    const live = window.FaultyTerminal?.(box, {
+      tint: "#ff571a", scale: 1.2, gridMul: [w / narrow / (18 * CELL), h / (18 * CELL)], digitSize: 1.3, timeScale: 0.2, scanlineIntensity: 0.4,
+      curvature: 0.06, brightness: 0.5, mouseStrength: 0.15, flickerAmount: 0, clickEffect: "none", dpr: 1, pause: calm,
+    });
+    box.classList.toggle("plain", !live);
+  });
 })();
