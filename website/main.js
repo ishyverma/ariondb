@@ -69,14 +69,14 @@
   const screens = $$(".screen").map((box) => {
     const { clientWidth: w, clientHeight: h } = box, narrow = Math.min(1, w / h / 1.5);
     const live = window.FaultyTerminal?.(box, {
-      tint: "#ff571a", scale: 1.2, gridMul: [w / narrow / (18 * CELL), h / (18 * CELL)], digitSize: 1.3, timeScale: 0.4, scanlineIntensity: 0.4,
-      curvature: 0.06, brightness: 0.9, mouseStrength: 0.3, flickerAmount: 0.6, dpr: 1, pause: paused,
+      tint: "#ff571a", scale: 1.2, gridMul: [w / narrow / (18 * CELL), h / (18 * CELL)], digitSize: 1.3, timeScale: 0.2, scanlineIntensity: 0.4,
+      curvature: 0.06, brightness: 0.5, mouseStrength: 0.15, flickerAmount: 0, clickEffect: "none", dpr: 1, pause: paused,
     });
     box.classList.toggle("plain", !live);
     return live;
   });
 
-  // Headings decode themselves once. Each letter is only swapped for others of the same width, so nothing around them moves.
+  // The first heading decodes itself once. Each letter is only swapped for others of the same width, so nothing around them moves.
   const twins = {};
   const measure = () => {
     const pen = document.createElement("canvas").getContext("2d"), wide = {};
@@ -87,7 +87,6 @@
   const decode = (e, wait = 0) => {
     if (calm) return;
     const text = e.textContent, time = 260 + text.length * 14;
-    if (e.matches("h2")) e.setAttribute("aria-label", text);
     let from = 0, shown = -1;
     const next = (t) => {
       from ||= t + wait;
@@ -102,15 +101,9 @@
     };
     requestAnimationFrame(next);
   };
-  const heads = new IntersectionObserver((all) => all.forEach((e) => {
-    if (!e.isIntersecting) return;
-    heads.unobserve(e.target);
-    if (!paused) decode(e.target);
-  }), { rootMargin: "0px 0px -12% 0px" });
   $("h1").setAttribute("aria-label", $("h1").textContent);
   document.fonts.load('20px "Geist Pixel Square"').then(() => {
     measure();
-    $$("h2").forEach((h) => heads.observe(h));
     $$("h1 span").forEach((s, i) => decode(s, i * 90));
   });
 
@@ -189,7 +182,7 @@
   const lines = (hits) => hits.map((h) => [h.text.replace("\n\n", ": "), why(h)]);
   const cases = [
     {
-      name: "Support agent", about: "One help center, and a history for each customer",
+      name: "Support agent",
       question: "Who can approve Maya’s refund?",
       things: { maya: ["Maya", 20, 26], priya: ["Priya", 80, 26], refund: ["$900 refund", 20, 76], policy: ["Refund policy", 80, 76] },
       ties: [["maya", "refund", "asked for"], ["refund", "policy", "same topic"], ["maya", "priya", "reports to"]],
@@ -201,7 +194,7 @@
       found: lines(c.support),
     },
     {
-      name: "Personal assistant", about: "Remembers one person as things change",
+      name: "Personal assistant",
       question: "Where is Sam’s office?",
       things: { sam: ["Sam’s office", 22, 50], old: ["Shoreditch", 76, 24], now: ["King’s Cross", 76, 76] },
       ties: [["sam", "old", "before"], ["sam", "now", "now"]],
@@ -213,7 +206,7 @@
       found: [...c.assistant.map((h) => [h.text, "asked today"]), ...c.assistant_then.map((h) => [h.text, "asked about an earlier date"])],
     },
     {
-      name: "Coding agent", about: "Keeps a project’s runbooks and owners",
+      name: "Coding agent",
       question: "What does E42 mean?",
       things: { e42: ["Error E42", 18, 26], ledger: ["Ledger", 50, 74], team: ["Payments team", 82, 26], call: ["On call: Priya", 82, 80] },
       ties: [["e42", "ledger", "about"], ["team", "ledger", "owns"], ["team", "call", "about"]],
@@ -225,7 +218,7 @@
       found: lines(c.code),
     },
     {
-      name: "Team search", about: "Everyone sees only what they may",
+      name: "Team search",
       question: "Which band is a manager in?",
       things: { hana: ["Hana, HR", 20, 26], sam: ["Sam, engineer", 20, 76], file: ["salaries.csv", 78, 50] },
       ties: [["hana", "file", "may read"], ["sam", "file", "may not read"]],
@@ -239,7 +232,7 @@
   ];
   const player = (() => {
     const panel = $("#case"), map = $(".map", panel), found = $(".found", panel), STEP = 2400;
-    let playing = null, stopped = paused, seen = false, chosen = false, current = 0, restart = null;
+    let playing = null, stopped = paused, seen = false, current = 0, restart = null;
 
     /** Right-angled line from one box to another, in pixels so that it can be drawn at an even pace. */
     const line = (...ends) => {
@@ -298,10 +291,7 @@
         return;
       }
       const next = (n) => {
-        if (n === count) {
-          if (!chosen) playing = after(2600, () => select((i + 1) % cases.length));
-          return;
-        }
+        if (n === count) return;
         const bar = light(n);
         playing = bar.animate({ transform: ["scaleX(0)", "scaleX(1)"] }, { duration: STEP, pseudoElement: "::after" });
         playing.onfinish = () => {
@@ -314,16 +304,7 @@
       if (seen) next(0);
       else restart = () => next(0);
     }
-    /** A timer that can be paused like an animation. */
-    const after = (ms, f) => {
-      const a = panel.animate({}, { duration: ms });
-      a.onfinish = f;
-      return a;
-    };
-    const select = tabs($(".menu"), panel, cases.map((k) => el("button", {}, k.name, el("small", { textContent: k.about }))), (i, byUser) => {
-      chosen ||= byUser;
-      play(i);
-    });
+    const select = tabs($(".menu"), panel, cases.map((k) => el("button", {}, k.name)), play);
     select(0);
     new ResizeObserver(() => trace()).observe(map);
     new IntersectionObserver(([e]) => {
@@ -347,7 +328,7 @@
   let drawn = 0;
   const chart = () => {
     const W = plot.clientWidth, small = W < 620, H = small ? 240 : 330;
-    if (W === drawn) return;
+    if (!W || W === drawn) return; // no width while it is folded away
     drawn = W;
     const L = 58, R = small ? 62 : 170, T = 14, B = 44, TOP = 0.25;
     const x = (n) => L + (n / 40000) * (W - L - R), y = (ms) => T + (1 - ms / TOP) * (H - T - B);
@@ -364,7 +345,7 @@
     art.append(tile);
     const last = speed.at(-1), line = speed.map((p) => `${x(p.memories)},${y(p.median)}`).join(" ");
     draw.append(svg("polygon", { points: `${x(speed[0].memories)},${y(0)} ${line} ${x(last.memories)},${y(0)}`, fill: "url(#cells)" }));
-    for (const [key, color, width, name] of [["p95", "#a8593a", 2, "slowest 5%"], ["median", "#ff571a", 3, "typical"]]) {
+    for (const [key, color, width, name] of [["p95", "#8f837d", 2, "slowest 5%"], ["median", "#ff571a", 3, "typical"]]) {
       draw.append(svg("polyline", { points: speed.map((p) => `${x(p.memories)},${y(p[key])}`).join(" "), fill: "none", stroke: color, "stroke-width": width, "stroke-linejoin": "miter" }));
       const end = speed.at(-1);
       draw.append(svg("rect", { x: x(end.memories) - 5, y: y(end[key]) - 5, width: 10, height: 10, fill: color }));
@@ -382,13 +363,11 @@
       ["Vector database", "A vector database alone", [
         ["Old and new look equally good", "Both match, so your agent may repeat the old one", "The current fact wins", "Corrections replace, and history stays"],
         ["Only what is similar", "A note about Maya’s manager does not look like a question about Maya", "Also what is connected", "Links are followed, and the path is shown"],
-        ["Access rules are often yours to add", "One forgotten filter can show too much", "Every read names who is asking", "Without a name it is refused"],
         ["Deleted data can linger", "Copies may stay in files until they are cleaned up", "The key is destroyed", "What was stored under it cannot be read"],
       ]],
       ["Hosted memory", "A hosted service, such as HydraDB", [
         ["Runs on their servers", "Nothing to install or look after", "Runs in your app", "Works offline, and data stays in your folder"],
         ["Built for very large data", "Many machines can share it", "Built for one process", "Each user’s memories must fit in RAM"],
-        ["Models included", "Embeddings, extraction and ranking are tuned for you", "Bring your own model", "Ollama, OpenAI or none at all"],
         ["Ready for production", "Support, and published accuracy scores", "Experimental", "No accuracy scores yet"],
       ]],
     ];
@@ -437,6 +416,15 @@
 
   // Code in each language.
   const code = {
+    Install: `# Get the code. You need Rust 1.89+, uv, Node 20+ and Go 1.22+
+git clone https://github.com/ishyverma/ariondb
+cd ariondb
+
+# Build it and run the tests
+scripts/test-bindings.sh
+
+# Try the first example
+bindings/python/.venv/bin/python examples/quickstart.py`,
     Python: `import ariondb
 
 with ariondb.open("./memory.arion", "a long passphrase") as db:
@@ -484,10 +472,31 @@ arion recall ana "Which plan?" --also docs
 arion remember ana "Ana is on the annual plan." --replaces 1
 arion forget ana --yes > receipt.json  # cannot be undone`,
   };
-  tabs($(".langs"), $("#snippet"), Object.keys(code).map((k) => el("button", { textContent: k })), (i) => {
-    const parts = Object.values(code)[i].split(/((?:^|\s)(?:#|\/\/) .*)/m);
-    $("#snippet code").replaceChildren(...parts.map((t, n) => (n % 2 ? el("em", { textContent: t }) : t)));
-  })(0);
+  {
+    const TOKENS = /(?<note>(?<=^|\s)(?:#|\/\/).*)|(?<text>"[^"]*")|(?<word>\b(?:import|from|with|as|const|await|defer|return|export|git|cd|arion)\b)|(?<call>\b[A-Za-z_]+(?=\())/g;
+    /** One line of code, with its parts coloured. The line break stays in the text, so copying gives the plain code. */
+    const paint = (line) => {
+      const out = el("span", { className: "ln" });
+      let from = 0;
+      for (const m of line.matchAll(TOKENS)) {
+        const [kind] = Object.entries(m.groups).find(([, v]) => v !== undefined);
+        out.append(line.slice(from, m.index), el("span", { className: `t-${kind}`, textContent: m[0] }));
+        from = m.index + m[0].length;
+      }
+      out.append(line.slice(from) + "\n");
+      return out;
+    };
+    const box = $(".langs"), mark = $("i", box), buttons = Object.keys(code).map((k) => el("button", { textContent: k }));
+    let at = 0;
+    const slide = () => (mark.style.transform = `translateX(${buttons[at].offsetLeft}px) scaleX(${buttons[at].offsetWidth})`);
+    tabs(box, $("#snippet"), buttons, (i) => {
+      at = i;
+      slide();
+      $("#snippet code").replaceChildren(...Object.values(code)[i].split("\n").map(paint));
+      $("#snippet").scrollLeft = 0;
+    })(0);
+    new ResizeObserver(slide).observe(box);
+  }
 
   // The setup prompt: copy it, or open it in a chat.
   {
@@ -520,26 +529,23 @@ arion forget ana --yes > receipt.json  # cannot be undone`,
     };
   }
 
-  $$("[data-copy]").forEach((b) => {
-    const word = $("span", b);
+  {
+    const b = $(".copy"), status = $("#code-copied");
     let back = 0;
-    const say = (text) => {
-      b.classList.add("swap");
-      setTimeout(() => {
-        word.textContent = text;
-        b.classList.remove("swap");
-      }, 150);
-    };
     b.onclick = async () => {
-      const from = b.dataset.copy.startsWith("#") ? $(b.dataset.copy).textContent.trim() : b.dataset.copy;
       clearTimeout(back);
+      let done = true;
       try {
-        await navigator.clipboard.writeText(from);
-        say("Copied");
+        await navigator.clipboard.writeText($(b.dataset.copy).textContent.trim());
       } catch {
-        say("Failed");
+        done = false;
       }
-      back = setTimeout(() => say("Copy"), 1800);
+      b.classList.toggle("done", done);
+      status.textContent = done ? "Code copied" : "The browser did not allow copying";
+      back = setTimeout(() => {
+        b.classList.remove("done");
+        status.textContent = "";
+      }, 2000);
     };
-  });
+  }
 })();

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ArionDB: memory for AI agents, inside your app</title>
 <meta name="description" content="An embedded, encrypted memory database for AI agents. No server and no account. Use it from Python, TypeScript, Go and Rust.">
-<meta name="theme-color" content="#0d0400">
+<meta name="theme-color" content="#0b0807">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/pixel.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/sans.woff2" as="font" type="font/woff2" crossorigin>
@@ -22,8 +22,7 @@
     </a>
     <nav aria-label="Main">
       <a href="#how">How it works</a>
-      <a href="#uses">Uses</a>
-      <a href="#speed">Speed</a>
+      <a href="#uses">Examples</a>
       <a href="#compare">Compare</a>
       <a href="https://github.com/ishyverma/ariondb/tree/main/docs">Docs</a>
     </nav>
@@ -39,10 +38,9 @@
 <div class="window wrap">
   <div class="pitch">
     <h1><span>Memory for</span> <span>AI agents,</span> <span>inside your app</span></h1>
-    <p>ArionDB keeps what your agent learns about each user and finds it when it matters. There is no server and no account, just an encrypted folder you own.</p>
+    <p>ArionDB remembers what your agent learns about each user. No server, no account, just an encrypted folder you own.</p>
     <div class="actions">
       <a class="button" href="#start">Get started</a>
-      <a class="button plain" href="#uses">See examples</a>
     </div>
     <div class="setup">
       <button class="command" type="button"><i></i><b>Copy setup prompt</b> for your agent
@@ -64,7 +62,6 @@
 5. Take the user's identity from the signed-in session and pass it as principals on every recall.
 6. Show me your plan before you change any files.</script>
     </div>
-    <p class="small">No account needed. It runs on your machine.</p>
   </div>
   <div class="space" id="space">
     <div class="stage">
@@ -81,15 +78,10 @@
 </div>
 </section>
 
-<section class="wrap langs-strip" aria-label="Ways to use it">
-  <p>One database, wherever you write code</p>
-  <ul><li>Python</li><li>TypeScript</li><li>Go</li><li>Rust</li><li>Command line</li><li>MCP</li></ul>
-</section>
-
 <section class="block" id="how">
   <div class="wrap">
     <h2 class="rise">Why not just search?</h2>
-    <p class="lead rise">Search finds text that looks similar. An agent also needs to know what is true now, how things connect, and who is asking.</p>
+    <p class="lead rise">Search finds text that looks similar. An agent needs more than that.</p>
     <ul class="three rise">
       <li><b>Facts change.</b> A correction replaces the old fact, and you can still look back.</li>
       <li><b>Facts connect.</b> Ask about Maya and find a note about her manager.</li>
@@ -112,9 +104,9 @@
         <div class="node lit">One ranked list<small>each result says why it is there</small></div>
       </div>
     </div>
-    <i class="arrow down" style="--d:0s"></i>
-    <div class="panel rise">
-      <h3>When your agent remembers</h3>
+    <details class="rise">
+      <summary>How a memory is saved</summary>
+    <div class="panel">
       <div class="flow save">
         <div class="node lit">Encrypt<small>with this user’s own key</small></div>
         <i class="arrow" style="--d:0s"></i>
@@ -134,13 +126,14 @@
         </ul>
       </div>
     </div>
+    </details>
   </div>
 </section>
 
 <section class="block" id="uses">
   <div class="wrap">
     <h2 class="rise">What you can build</h2>
-    <p class="lead rise">Four small examples. The results are what ArionDB returned for each question.</p>
+    <p class="lead rise">Pick an agent. These are ArionDB’s real answers.</p>
     <div class="cases rise">
       <div class="menu" role="tablist" aria-label="Examples" aria-orientation="vertical"></div>
       <div class="case" role="tabpanel" id="case" tabindex="0">
@@ -155,22 +148,24 @@
 <section class="block" id="speed">
   <div class="wrap">
     <h2 class="rise">A full recall in a quarter of a millisecond</h2>
-    <p class="lead rise">Typical times over 20,000 memories on an Apple M3 with 8 GB, with encryption and the audit log on.</p>
+    <p class="lead rise">Typical times over 20,000 memories on an Apple M3, with encryption on. The time of an embedding model is not included.</p>
   </div>
   <div class="cells">
     <div class="wrap">
-      <a href="https://github.com/ishyverma/ariondb/blob/main/benchmarks/README.md"><b>0.24<i>ms</i></b><span>Meaning, words and relationships together</span></a>
-      <a href="https://github.com/ishyverma/ariondb/blob/main/benchmarks/README.md"><b>0.18<i>ms</i></b><span>Meaning only</span></a>
+      <a href="https://github.com/ishyverma/ariondb/blob/main/benchmarks/README.md"><b>0.24<i>ms</i></b><span>Full recall</span></a>
       <a href="https://github.com/ishyverma/ariondb/blob/main/benchmarks/README.md"><b>0.015<i>ms</i></b><span>Two steps through the graph</span></a>
       <a href="https://github.com/ishyverma/ariondb/blob/main/benchmarks/README.md"><b>3.1<i>ms</i></b><span>One save, flushed to disk</span></a>
     </div>
   </div>
   <div class="wrap">
+    <details class="rise">
+      <summary>How it grows, and how it was measured</summary>
     <figure class="panel chart rise">
       <figcaption><h3>40 times the memories, twice the time</h3><p>Recall time as one user’s memories grow. The bright line is typical, the dim one is the slowest 5%.</p></figcaption>
       <div class="plot"></div>
       <p class="note">Measured on made-up data, calling ArionDB from Python with shorter vectors than the figures above. None of these times include an embedding model. They show speed, not how good the answers are.</p>
     </figure>
+    </details>
   </div>
 </section>
 
@@ -184,12 +179,12 @@
   </div>
 </section>
 
-<section class="solid" id="forget">
-  <div class="wrap">
+<section class="block" id="forget">
+  <div class="wrap forget">
     <div>
       <h2>Forgetting you can check</h2>
-      <p class="lead">Each user has their own encryption key. Forget the user and the key is destroyed, so everything stored under it becomes noise. You keep a receipt.</p>
-      <button class="button dark" type="button" id="forget-button">Forget this customer</button>
+      <p class="lead">Each user has their own key. Forget the user, and the key is destroyed. What is left is noise, and you keep a receipt.</p>
+      <button class="button plain" type="button" id="forget-button">Forget this customer</button>
       <p class="fine">Copies made earlier, such as backups, still hold the old key. <a href="https://github.com/ishyverma/ariondb/blob/main/docs/SECURITY.md">Read what a receipt proves</a></p>
     </div>
     <div class="vault">
@@ -201,37 +196,17 @@
   </div>
 </section>
 
-<section class="block" id="code">
-  <div class="wrap code">
-    <div class="rise">
-      <h2>Five calls cover most of it</h2>
-      <p class="lead">Add a document, remember a fact, ask, correct, forget. It reads PDF, Word, Markdown and CSV files.</p>
-    </div>
-    <div class="editor rise">
-      <div class="langs" role="tablist" aria-label="Language"></div>
-      <button class="copy" type="button" data-copy="#snippet"><span>Copy</span></button>
+<section class="screen" id="start">
+  <div class="window wrap">
+    <h2>Try it on your machine</h2>
+    <p class="lead">Packages are not published yet, so you build it once. ArionDB is experimental, with no outside security review.</p>
+    <div class="editor">
+      <div class="langs" role="tablist" aria-label="Code"><i></i></div>
+      <button class="copy" type="button" data-copy="#snippet" aria-label="Copy this code"><span class="copy-icon" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M5.5 5.5h8v8h-8zM10.5 5.5v-3h-8v8h3"/></svg><svg viewBox="0 0 16 16"><path d="m3 8.5 3.5 3.5L13 4.5"/></svg></span></button>
       <pre id="snippet" role="tabpanel" tabindex="0"><code></code></pre>
     </div>
-  </div>
-</section>
-
-<section class="screen" id="start">
-  <div class="window wrap code">
-    <div class="rise">
-      <h2>Try it on your machine</h2>
-      <p class="lead">Packages are not published yet, so you build it once. You need Rust 1.89+, uv, Node 20+ and Go 1.22+.</p>
-      <p class="lead">ArionDB is experimental: well tested, but with no outside security review and no production use.</p>
-    </div>
-    <div class="rise">
-      <div class="editor">
-        <button class="copy" type="button" data-copy="#install"><span>Copy</span></button>
-        <pre id="install" tabindex="0"><code><span class="line">git clone https://github.com/ishyverma/ariondb
-</span><span class="line">cd ariondb
-</span><span class="line">scripts/test-bindings.sh
-</span><span class="line">bindings/python/.venv/bin/python examples/quickstart.py</span></code></pre>
-      </div>
-      <a class="button" href="https://github.com/ishyverma/ariondb/blob/main/docs/QUICKSTART.md">Read the quickstart</a>
-    </div>
+    <span class="sr" role="status" id="code-copied"></span>
+    <a class="more-link" href="https://github.com/ishyverma/ariondb/blob/main/docs/QUICKSTART.md">Read the quickstart</a>
   </div>
 </section>
 </main>

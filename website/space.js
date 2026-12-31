@@ -40,7 +40,7 @@ window.memorySpace = (root, days, graph) => {
   let turn = 0.5, speed = DRIFT, now = days.length - 1, path = [], since = 0, clock = 0, last = 0, frame = 0;
   let paused = calm, seen = true, hover = -1, held = -1, drag = null, w = 0, h = 0, R = 0, cx = 0, cy = 0, gap = 0, at = [];
 
-  const mix = (lit) => [150 + 105 * lit, 84 + 3 * lit, 58 - 32 * lit].map(Math.round).join(",");
+  const mix = (lit) => [130 + 125 * lit, 118 - 31 * lit, 112 - 86 * lit].map(Math.round).join(",");
   const lift = (l) => (1 - l.here.at) * gap * 0.45;
   function place(x, z, layer) {
     const s = Math.sin(turn), c = Math.cos(turn), X = x * c - z * s, Z = x * s + z * c, p = 1 + Z * 0.1;
@@ -105,9 +105,10 @@ window.memorySpace = (root, days, graph) => {
     write();
     for (const [a, b] of graph.links) {
       const la = layers[nodes[a].layer], lb = layers[nodes[b].layer], here = Math.min(la.here.at, lb.here.at);
-      if (here < 0.02) continue;
-      const lit = Math.min(la.lit.at, lb.lit.at), front = 0.65 + (at[a][2] + at[b][2]) * 0.2;
-      g.strokeStyle = `rgba(${mix(lit)}, ${here * front * dim * (0.26 + lit * 0.4)})`;
+      const lit = Math.min(la.lit.at, lb.lit.at);
+      if (here * lit < 0.02) continue; // only what is true now shows its links
+      const front = 0.65 + (at[a][2] + at[b][2]) * 0.2;
+      g.strokeStyle = `rgba(${mix(lit)}, ${here * front * dim * lit * 0.6})`;
       stroke(at[a], at[b]);
     }
     nodes.forEach((n, i) => {
