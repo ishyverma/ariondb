@@ -42,6 +42,10 @@ fn add_files_and_search_two_scopes() {
     ok(db, &["remember", "ana", "Ana asked about refunds"]);
     let r = ok(db, &["recall", "ana", "refunds", "--also", "docs"]);
     assert!(r.contains("ana #1 Ana asked") && r.contains("docs #1 Refunds"), "{r}");
+    assert_eq!(ok(db, &["recall", "docs", "refunds", "--as", "x", "--where", "part=2", "--all-words"]).matches('#').count(), 2);
+    assert!(ok(db, &["documents", "docs", "--as", "x"]).contains(": 2 passages"));
+    assert!(ok(db, &["end-document", "docs", path]).contains("ended 2"));
+    assert!(!arion(db, &["recall", "docs", "refunds", "--think"], "").status.success(), "no language model is set");
     assert!(!arion(db, &["add", "docs", "missing.md"], "").status.success());
 }
 

@@ -64,6 +64,43 @@ pub struct NewDocument {
     pub metadata: BTreeMap<String, String>,
     /// Longest passage, in characters. Defaults to 1000.
     pub passage_chars: Option<usize>,
+    /// Ask the language model for the entities and relationships in each passage.
+    pub extract: bool,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Turn {
+    pub user: String,
+    pub assistant: String,
+}
+
+/// A conversation to learn facts from.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct NewChat {
+    pub turns: Vec<Turn>,
+    /// Lets facts say "Ana likes tea" instead of "the user likes tea".
+    pub user_name: Option<String>,
+    pub readers: Vec<String>,
+    pub source: Option<String>,
+    pub metadata: BTreeMap<String, String>,
+}
+
+/// A document as it is now.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Document {
+    pub name: String,
+    /// Memory ids of its passages, in order.
+    pub passages: Vec<u64>,
+}
+
+/// One allowed metadata value, or several of which any will do.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Allowed {
+    One(String),
+    Any(Vec<String>),
 }
 
 /// A relationship between two entities: `from --relation--> to`.
@@ -114,13 +151,37 @@ pub struct Query {
     pub hops: usize,
     /// Vector search effort: higher is more accurate and slower.
     pub ef: usize,
+    /// Only memories whose metadata has all of these.
+    pub filter: BTreeMap<String, Allowed>,
+    /// Only memories that contain every word of `text`.
+    pub all_words: bool,
+    /// Balance between meaning (1.0) and words (0.0). 0.5 counts them equally.
+    pub alpha: f32,
+    /// How much newer facts are favoured, from 0.0 (not at all) to 1.0.
+    pub recency_bias: f32,
+    /// Let the language model reword the question and order the results. Slower.
+    pub think: bool,
     pub principals: Vec<String>,
     pub as_of: Option<Millis>,
     pub valid_at: Option<Millis>,
 }
 impl Default for Query {
     fn default() -> Self {
-        Query { text: String::new(), vector: None, k: 10, hops: 1, ef: 64, principals: vec![], as_of: None, valid_at: None }
+        Query {
+            text: String::new(),
+            vector: None,
+            k: 10,
+            hops: 1,
+            ef: 64,
+            filter: BTreeMap::new(),
+            all_words: false,
+            alpha: 0.5,
+            recency_bias: 0.0,
+            think: false,
+            principals: vec![],
+            as_of: None,
+            valid_at: None,
+        }
     }
 }
 impl Query {
@@ -155,6 +216,8 @@ pub struct Why {
     pub keyword_rank: Option<usize>,
     pub bm25: Option<f32>,
     pub graph_rank: Option<usize>,
+    /// Place given by the language model, when `think` was on.
+    pub model_rank: Option<usize>,
     /// Steps through the graph, e.g. `["Ana", "works_at", "Acme"]`.
     pub path: Vec<String>,
 }

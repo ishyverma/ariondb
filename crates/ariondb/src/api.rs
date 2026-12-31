@@ -84,6 +84,28 @@ impl Handle {
                 let s: String = a.take("scope")?;
                 out(db.add_document(&s, a.rest()?)?)
             }
+            "add_file" => {
+                let (s, path): (String, String) = (a.take("scope")?, a.take("path")?);
+                out(db.add_file(&s, path, a.rest()?)?)
+            }
+            "documents" => {
+                let s: String = a.take("scope")?;
+                out(db.documents(&s, a.rest()?)?)
+            }
+            "end_document" => {
+                let (s, name): (String, String) = (a.take("scope")?, a.take("name")?);
+                a.done()?;
+                out(db.end_document(&s, &name)?)
+            }
+            "remember_chat" => {
+                let s: String = a.take("scope")?;
+                out(db.remember_chat(&s, a.rest()?)?)
+            }
+            "prompt" => {
+                let (question, hits): (String, Vec<Recalled>) = (a.take("question")?, a.take("hits")?);
+                a.done()?;
+                out(crate::prompt(&question, &hits))
+            }
             "link" => {
                 let s: String = a.take("scope")?;
                 out(db.link(&s, a.rest()?)?)
