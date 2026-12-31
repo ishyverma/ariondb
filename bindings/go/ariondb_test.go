@@ -150,6 +150,24 @@ func TestMethods(t *testing.T) {
 	if len(ids) != 2 || len(both) != 2 || both[0].Scope == both[1].Scope {
 		t.Fatal(ids, both)
 	}
+	csv := t.TempDir() + "/prices.csv"
+	check(os.WriteFile(csv, []byte("item,price\ntea,3\n"), 0o600))
+	_, err = db.AddFile("docs", csv, NewDocument{Name: "prices", Readers: []string{"*"}, Metadata: map[string]string{"kind": "table"}})
+	check(err)
+	table, err := db.Recall("docs", Query{View: As("s"), Text: "tea", Filter: map[string][]string{"kind": {"table"}}, AllWords: true, RecencyBias: 0.2})
+	check(err)
+	p, err := db.Prompt("How much is tea?", table)
+	check(err)
+	docs, err := db.Documents("docs", As("s"))
+	check(err)
+	ended, err := db.EndDocument("docs", "prices")
+	check(err)
+	if !strings.Contains(p, "[1] (prices) item: tea; price: 3") || len(docs) != 2 || ended != 1 {
+		t.Fatal(p, docs, ended)
+	}
+	if _, err := db.RememberChat("s", NewChat{Turns: []Turn{{User: "I like tea"}}}); Code(err) != "invalid" {
+		t.Fatal(err)
+	}
 	_, err = db.ForgetScope("docs")
 	check(err)
 	check(db.End("s", id, nil))

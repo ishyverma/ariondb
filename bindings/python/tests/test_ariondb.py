@@ -62,6 +62,16 @@ def test_methods(tmp_path):
         assert len(db.add_document("docs", "tea.md", "# Tea\n\nHot.\n\n# Milk\n\nCold.", readers=["*"])) == 2
         both = db.recall(["s", "docs", "missing"], "tea", principals=["s"], k=2)
         assert {h["scope"] for h in both} == {"s", "docs"}
+        csv = tmp_path / "prices.csv"
+        csv.write_text("item,price\ntea,3\n")
+        db.add_file("docs", csv, name="prices", readers=["*"], metadata={"kind": "table"})
+        hits = db.recall("docs", "tea", principals=["s"], filter={"kind": ["table"]}, all_words=True, recency_bias=0.2)
+        assert [h["memory"]["text"] for h in hits] == ["item: tea; price: 3"]
+        assert "[1] (prices) item: tea" in db.prompt("How much is tea?", hits)
+        assert [d["name"] for d in db.documents("docs", principals=["s"])] == ["prices", "tea.md"]
+        assert db.end_document("docs", "prices") == 1
+        with pytest.raises(ariondb.ArionError, match="llm"):
+            db.remember_chat("s", [("I like tea", "Noted")])
         db.forget_scope("docs")
         db.end("s", a)
         receipt = db.forget_memory("s", a)
