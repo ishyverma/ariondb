@@ -57,6 +57,8 @@ type ModelServer struct {
 	URL   string `json:"url"` // without "/embeddings" or "/chat/completions", e.g. "http://localhost:11434/v1"
 	Model string `json:"model"`
 	Key   string `json:"key,omitempty"`
+	// ReasoningEffort is for language models that think first: "none", "low", ... Leave empty for others.
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
 }
 
 // NewMemory is a memory to store. Only Text is required. Times are Unix milliseconds.

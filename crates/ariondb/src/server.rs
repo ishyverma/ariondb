@@ -11,7 +11,7 @@ use std::time::Duration;
 const BATCH: usize = 64;
 
 /// A model on a server. What it works on is sent to this address.
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ModelServer {
     /// Address without `/embeddings` or `/chat/completions`, e.g. `http://localhost:11434/v1`.
@@ -20,6 +20,10 @@ pub struct ModelServer {
     /// Sent as a bearer token. Never stored in the database.
     #[serde(default)]
     pub key: Option<String>,
+    /// For language models that think before they answer: `none`, `low`, ... Sent only if
+    /// given, because other models refuse it. `none` makes small local models much faster.
+    #[serde(default)]
+    pub reasoning_effort: Option<String>,
 }
 impl fmt::Debug for ModelServer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -83,7 +87,10 @@ impl Client {
     /// Asks a language model for one JSON object.
     pub fn ask<T: for<'a> Deserialize<'a>>(&self, instructions: &str, input: &str) -> Result<T> {
         let messages = json!([{"role": "system", "content": instructions}, {"role": "user", "content": input}]);
-        let body = json!({"model": self.to.model, "messages": messages, "response_format": {"type": "json_object"}});
+        let mut body = json!({"model": self.to.model, "messages": messages, "response_format": {"type": "json_object"}});
+        if let Some(e) = &self.to.reasoning_effort {
+            body["reasoning_effort"] = json!(e);
+        }
         let answer: Value = self.post("chat/completions", body)?;
         let text = answer["choices"][0]["message"]["content"].as_str().ok_or_else(|| bad("answer has no text"))?;
         // Some models wrap the object in a code block.

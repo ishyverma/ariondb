@@ -9,6 +9,7 @@ use std::path::PathBuf;
 /// To search by meaning, set ARION_EMBED_URL (e.g. http://localhost:11434/v1) and
 /// ARION_EMBED_MODEL, plus ARION_EMBED_KEY if the server wants one. For --extract and
 /// --think, set ARION_LLM_URL, ARION_LLM_MODEL and ARION_LLM_KEY in the same way.
+/// ARION_LLM_REASONING=none makes models that think first answer at once.
 #[derive(Parser)]
 #[command(name = "arion", version)]
 struct Cli {
@@ -171,7 +172,7 @@ fn run(cli: Cli) -> Result<()> {
     let key = std::env::var("ARION_KEY").map_err(|_| ariondb::Error::Invalid("set the passphrase in ARION_KEY".into()))?;
     let var = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
     let server = |kind: &str| match (var(&format!("ARION_{kind}_URL")), var(&format!("ARION_{kind}_MODEL"))) {
-        (Some(url), Some(model)) => Ok(Some(ModelServer { url, model, key: var(&format!("ARION_{kind}_KEY")) })),
+        (Some(url), Some(model)) => Ok(Some(ModelServer { url, model, key: var(&format!("ARION_{kind}_KEY")), reasoning_effort: var(&format!("ARION_{kind}_REASONING")) })),
         (None, None) => Ok(None),
         _ => Err(ariondb::Error::Invalid(format!("set both ARION_{kind}_URL and ARION_{kind}_MODEL, or neither"))),
     };

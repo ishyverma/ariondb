@@ -415,12 +415,12 @@ fn embedding_server() -> (String, std::sync::mpsc::Receiver<serde_json::Value>) 
 /// A language model that answers every kind of question with a fixed text.
 fn with_llm(p: &Path, answer: impl Fn(&str, &str) -> String + Send + 'static) -> Db {
     let (url, _) = model_server(move |path, _, req| {
-        assert_eq!(path, "/v1/chat/completions");
+        assert_eq!((path, req["reasoning_effort"].as_str()), ("/v1/chat/completions", Some("none")));
         let part = |i: usize| req["messages"][i]["content"].as_str().unwrap();
         let text = answer(part(0), part(1));
         ("200 OK", serde_json::json!({"choices": [{"message": {"content": text}}]}))
     });
-    let llm = Some(ModelServer { url, model: "m".into(), key: None });
+    let llm = Some(ModelServer { url, model: "m".into(), reasoning_effort: Some("none".into()), ..Default::default() });
     Db::open_with(p, "pw", Options { llm, ..fast() }).unwrap()
 }
 
@@ -429,7 +429,7 @@ fn embedder_makes_vectors_for_memories_and_questions() {
     let (url, seen) = embedding_server();
     let d = tempfile::tempdir().unwrap();
     let with = |model: &str| {
-        let e = ModelServer { url: url.clone(), model: model.into(), key: Some("sesame".into()) };
+        let e = ModelServer { url: url.clone(), model: model.into(), key: Some("sesame".into()), ..Default::default() };
         assert!(!format!("{e:?}").contains("sesame"));
         Db::open_with(d.path(), "pw", Options { embedder: Some(e), ..fast() })
     };
@@ -451,7 +451,7 @@ fn embedder_makes_vectors_for_memories_and_questions() {
         assert!(e.code() == "model" && e.to_string().contains(message), "{e}");
         assert_eq!(db.scopes(), ["s"], "a failed write leaves nothing behind");
     }
-    let bad = Options { embedder: Some(ModelServer { url: "localhost".into(), model: "m".into(), key: None }), ..fast() };
+    let bad = Options { embedder: Some(ModelServer { url: "localhost".into(), model: "m".into(), ..Default::default() }), ..fast() };
     assert_eq!(Db::open_with(d.path().join("x"), "pw", bad).err().unwrap().code(), "invalid");
     assert!(!holds(d.path(), "sesame"));
 }
@@ -551,7 +551,7 @@ fn chats_become_facts_and_correct_old_ones() {
     let d = tempfile::tempdir().unwrap();
     let db = with_llm(d.path(), |_, input| {
         if input.contains("nothing") {
-            return "{\"facts\": []}".into();
+            return "{\"facts\": null, \"links\": null}".into();
         }
         if input.contains("broken") {
             return "I cannot do that".into();
@@ -559,7 +559,7 @@ fn chats_become_facts_and_correct_old_ones() {
         assert!(input.contains("- id 1: Ana works at Acme") && !input.contains("secret"), "{input}");
         // Wrapped in a code block, with an empty fact, unknown ids and a bad link: all must be survived.
         "```json\n{\"facts\": [{\"text\": \" \"}, {\"text\": \"Ana works at Globex\", \"entities\": [\"Ana\", \"Globex\", \"!\"], \"replaces\": 1},
-          {\"text\": \"Ana likes tea\", \"replaces\": 2}, {\"text\": \"Ana is new\", \"replaces\": 1}],
+          {\"text\": \"Ana likes tea\", \"replaces\": 2}, {\"text\": \"Ana is new\", \"replaces\": 1}, {\"text\": \"ana works at Acme.\"}],
           \"links\": [{\"from\": \"Ana\", \"relation\": \"works_at\", \"to\": \"Globex\", \"fact\": 1}, {\"from\": \"Ana\", \"relation\": \"x\", \"to\": \"?\", \"fact\": 9}]}\n```"
             .into()
     });

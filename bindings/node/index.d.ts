@@ -19,6 +19,8 @@ export interface ModelServer {
   url: string;
   model: string;
   key?: string;
+  /** For language models that think first: "none", "low", ... Leave out for other models. */
+  reasoning_effort?: string;
 }
 export interface NewDocument {
   /** Adding the same name again replaces the document. ".md" files are split at headings. */
