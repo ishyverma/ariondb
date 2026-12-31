@@ -51,9 +51,9 @@ pub(crate) struct Hnsw {
 /// Dot product written in 16 lanes so the compiler turns it into SIMD.
 pub(crate) fn dot(a: &[f32], b: &[f32]) -> f32 {
     let mut acc = [0f32; 16];
-    let (ca, cb) = (a.chunks_exact(16), b.chunks_exact(16));
-    let tail: f32 = ca.remainder().iter().zip(cb.remainder()).map(|(x, y)| x * y).sum();
-    for (x, y) in ca.zip(cb) {
+    let ((ca, ra), (cb, rb)) = (a.as_chunks::<16>(), b.as_chunks::<16>());
+    let tail: f32 = ra.iter().zip(rb).map(|(x, y)| x * y).sum();
+    for (x, y) in ca.iter().zip(cb) {
         for i in 0..16 {
             acc[i] += x[i] * y[i];
         }
@@ -305,7 +305,7 @@ mod tests {
         }
         h.link_pending();
         for modulo in [1, 5, 500] {
-            let admit = |i: u32| i % modulo == 0;
+            let admit = |i: u32| i.is_multiple_of(modulo);
             let (mut found, mut total) = (0, 0);
             for q in data(60, 32, 99) {
                 let want = h.exact(&q, 10, &admit);

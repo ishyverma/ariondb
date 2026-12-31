@@ -90,8 +90,8 @@ fn main() -> Result<()> {
     };
     let all: Vec<Vec<f32>> = items.iter().map(|m| unit(m.vector.as_ref().unwrap())).collect();
     let mut found = 0;
-    for i in 0..200 {
-        let v = unit(&queries[i].0);
+    for (i, query) in queries.iter().enumerate().take(200) {
+        let v = unit(&query.0);
         let mut best: Vec<(f32, u64)> = all.iter().enumerate().map(|(j, x)| (-x.iter().zip(&v).map(|(a, b)| a * b).sum::<f32>(), j as u64 + 1)).collect();
         best.sort_by(|a, b| a.0.total_cmp(&b.0));
         let got = db.recall("bench", Query { hops: 0, ..q(i) })?;

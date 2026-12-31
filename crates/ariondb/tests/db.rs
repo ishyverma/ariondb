@@ -143,11 +143,12 @@ fn forgetting_a_scope() {
     db.remember("ana", NewMemory::new("fresh start")).unwrap();
     assert_eq!(db.recall("ana", Query::new("UNIQUEPLAINTEXT ana", "secret@reader")).unwrap().len(), 0);
     assert!(db.verify_receipt(&r, Some("ana")).unwrap());
+    db.remember("unique-scope-name", NewMemory::new("x")).unwrap();
     let size = db.stats().table_bytes;
     db.compact().unwrap();
     assert!(db.stats().table_bytes > size, "first flush");
     drop(db);
-    for word in ["UNIQUEPLAINTEXT", "SECRETENTITY", "secret@reader", "ana"] {
+    for word in ["UNIQUEPLAINTEXT", "SECRETENTITY", "secret@reader", "unique-scope-name"] {
         assert!(!holds(d.path(), word), "{word} found in a file");
     }
     assert_ne!(keys_before, std::fs::read(d.path().join("KEYS")).unwrap());

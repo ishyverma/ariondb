@@ -12,7 +12,7 @@ fn child() {
     let Ok(path) = std::env::var(CHILD) else { return };
     let opts = Options { memtable_mb: 1, ..Default::default() };
     let db = Db::open_with(path, "pw", opts).unwrap();
-    for i in 0.. {
+    for i in 0..u64::MAX {
         let items = (0..3).map(|n| NewMemory::new(format!("part{n} {}", "x".repeat(9000)))).collect();
         let ids = db.remember_many("s", items).unwrap();
         println!("\nACK {}", ids[2]);

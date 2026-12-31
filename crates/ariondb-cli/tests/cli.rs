@@ -57,7 +57,7 @@ fn mcp_is_pinned_to_one_scope_and_identity() {
     assert_eq!(out[1]["error"]["code"], -32700);
     let body = out[3]["result"]["content"][0]["text"].as_str().unwrap();
     assert!(body.contains("agent note") && !body.contains("secret"), "{body}");
-    for i in 4..7 {
-        assert_eq!(out[i]["result"]["isError"], true, "{}", out[i]);
+    for o in &out[4..7] {
+        assert_eq!(o["result"]["isError"], true, "{o}");
     }
 }

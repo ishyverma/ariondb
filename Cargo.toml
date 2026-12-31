@@ -8,7 +8,7 @@ default-members = ["crates/ariondb", "crates/ariondb-ffi", "crates/ariondb-cli"]
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.89"
-license = "MIT OR Apache-2.0"
+license = "MIT"
 
 [workspace.dependencies]
 ariondb = { path = "crates/ariondb", version = "0.1.0" }
