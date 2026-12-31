@@ -73,7 +73,9 @@ The [Quickstart](docs/QUICKSTART.md) runs this from start to finish.
 
 - **One question, three searches.** Meaning (vectors), words (BM25) and relationships (graph) are merged into one ranked list. Each result says why it is there.
 - **Shared and personal together.** One `recall` can search the company's knowledge and one user's memories.
-- **Documents and embeddings.** Text and Markdown are split into passages for you. Point ArionDB at an embedding server, such as Ollama or OpenAI, to search by meaning.
+- **Your files.** Text, Markdown, PDF, Word and CSV files are read and split into passages for you.
+- **Precise questions.** Filter by metadata, require every word, balance meaning against words, or favour newer facts.
+- **Help from a model, if you want it.** Name a server, such as Ollama or OpenAI, and ArionDB can search by meaning, find the facts in a conversation, build the graph from documents, and reorder results for quality.
 - **Memory that stays current.** A correction replaces the old fact but keeps it in history, so you can ask what the agent believed on any date.
 - **Forgetting you can check.** Every scope has its own encryption key. Forgetting destroys the key and returns a receipt. [What that proves, and what it does not](docs/SECURITY.md).
 - **Closed by default.** Content is encrypted on disk, and a read that does not say who is asking is refused.
@@ -161,7 +163,8 @@ flowchart TD
 
 - One process opens a database at a time. Threads are fine.
 - A scope's index, including its vectors, stays in RAM once used.
-- Fact extraction is up to you, and only text and Markdown can be split: no PDF or Word.
+- Scanned PDFs have no text to read. Tables are searched as text: there is no SQL and no sums.
+- Extraction and `think` are as good as the model you choose. They are tested against a stand-in server; there are no quality benchmarks yet.
 - Without an embedding server or your own vectors, search matches words and relationships, not meaning.
 - `forget_memory` re-encrypts its whole scope, so it is slow for very large ones.
 - The keyring is rewritten when a scope is created. Fine for thousands of scopes, not for millions.

@@ -24,7 +24,9 @@ It **cannot** prove that nobody made a copy earlier. In particular:
 
 ## Not protected
 
-- **An embedder sees your text.** If you set one, every memory and question without a vector is sent to it in full, and forgetting cannot reach copies it keeps. Use a local server or one you trust, and `https` across a network.
+- **Model servers see your text.** An `embedder` gets every memory and question that has no vector. An `llm` gets conversations, passages and results when you use `remember_chat`, `extract` or `think`. Forgetting cannot reach copies they keep. Use a local server or one you trust, and `https` across a network.
+- **A conversation or document can try to mislead the model** that extracts from it. The harm is limited: it can add false facts, and replace facts that the same readers can see, but not reach other scopes. History keeps what was replaced.
+- **Files are parsed inside your process.** A damaged PDF or Word file gives an error, but one built to attack a parser is a risk. Take care with files from strangers.
 - **Your application is trusted.** It tells ArionDB who is asking; ArionDB does not check passwords. Writing, ending and forgetting are not restricted by readers.
 - **Sizes and counts are visible**: how many records each numbered scope has, how big they are, and audit times and operation names.
 - **Keyword scores use statistics from the whole scope**, including memories the caller cannot see. Put users who must not learn even that in separate scopes.

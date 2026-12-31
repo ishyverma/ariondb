@@ -27,10 +27,16 @@ HydraDB's documentation shaped how ArionDB explains agent memory, and we credit 
 | Runs | As a hosted service you call | Inside your process; offline unless you name a remote embedder |
 | Scale | Serverless, built for very large data | One process; a scope's index must fit in RAM |
 | New context | Indexed in the background | Ready when `remember` returns |
-| Embeddings | Done for you | By a server you choose, local or remote |
-| Files | PDF, Word, Markdown, CSV and more | Text and Markdown only |
-| Facts from conversations | Extracted for you | You extract them first |
-| Reranking and query expansion | Built in | None |
+| Models for embeddings, extraction and reranking | Included and tuned | You choose a server, local or remote |
+| Files | PDF, Word, Markdown, CSV, Excel and more | Text, Markdown, PDF, Word, CSV, TSV |
+| Facts from conversations | `infer: true` | `remember_chat` |
+| Graph from documents | Always built | With `extract=True` |
+| Careful queries | `mode: "thinking"` | `think=True` |
+| Filters and tuning | `metadata_filters` with several operators, `alpha`, `recency_bias`, `operator` | `filter` (equals, any of), `alpha`, `recency_bias`, `all_words` |
+| Ready-made prompt | `build_string` | `prompt` |
+| Questions over tables | Answered with SQL | Rows are searched as text |
+| Your own graph queries | Cypher | `neighbors` only |
+| Webhooks, dashboard, accounts | Yes | None: it is a library |
 | App data and plugins | Slack, Jira, Gmail and others | None; an MCP server and a CLI |
 | Published answer-quality benchmarks | Yes, self-reported | None yet |
 | Maturity | Commercial product | Experimental |

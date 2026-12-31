@@ -64,12 +64,12 @@ Customer 9000's refused refund is not there: it lives in another scope. The sing
 
 ## 5. Send it to a model
 
-Pass the string to any model. ArionDB calls none itself.
+Pass the string to any model. ArionDB does not write answers.
 
 ## Use your own data
 
-- Publish your help articles as Markdown files. Long ones are split at their headings.
-- When a conversation ends, ask your model to list the new facts, and store each with `note`.
+- Publish your help articles with `add_file`. Markdown and Word files are split at their headings.
+- When a conversation ends, call `remember_chat` with its turns. It needs an [`llm`](CONCEPTS.md#8-help-from-a-language-model).
 - Set an [embedder](CONCEPTS.md#search-by-meaning), so "money back" also finds "refund".
 - When a customer closes their account, call `forget_scope(customer_scope(id))` and keep the receipt.
 
