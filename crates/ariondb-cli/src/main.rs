@@ -1,6 +1,6 @@
 mod mcp;
 
-use ariondb::{Db, Embedder, Memory, NewLink, NewMemory, Options, Query, Receipt, Result, View};
+use ariondb::{Db, Embedder, Memory, NewDocument, NewLink, NewMemory, Options, Query, Receipt, Result, View};
 use clap::{Args, Parser, Subcommand};
 use std::path::PathBuf;
 
@@ -48,10 +48,25 @@ enum Cmd {
         #[arg(long)]
         replaces: Option<u64>,
     },
+    /// Split text or Markdown files into passages and store them. Adding a file again replaces it
+    Add {
+        scope: String,
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        /// Entity they are about (repeatable)
+        #[arg(long)]
+        about: Vec<String>,
+        /// Who may read them (repeatable)
+        #[arg(long)]
+        reader: Vec<String>,
+    },
     /// Search memories
     Recall {
         scope: String,
         query: String,
+        /// Another scope to search at the same time (repeatable)
+        #[arg(long)]
+        also: Vec<String>,
         #[arg(short, default_value_t = 5)]
         k: usize,
         #[command(flatten)]
@@ -142,13 +157,24 @@ fn run(cli: Cli) -> Result<()> {
             let m = NewMemory { text, entities: about, readers: reader, replaces, ..Default::default() };
             println!("#{}", db.remember(&scope, m)?);
         }
-        Cmd::Recall { scope, query, k, asker } => {
+        Cmd::Add { scope, files, about, reader } => {
+            for f in files {
+                let text = std::fs::read_to_string(&f).map_err(|e| ariondb::Error::Invalid(format!("{}: {e}", f.display())))?;
+                let d = NewDocument { name: f.display().to_string(), text, entities: about.clone(), readers: reader.clone(), ..Default::default() };
+                println!("{}: {} passages", f.display(), db.add_document(&scope, d)?.len());
+            }
+        }
+        Cmd::Recall { scope, query, also, k, asker } => {
             let v = asker.view(&scope);
-            let hits = db.recall(&scope, Query { text: query, k, principals: v.principals, as_of: v.as_of, ..Default::default() })?;
+            let scopes: Vec<_> = std::iter::once(&scope).chain(&also).map(String::as_str).collect();
+            let hits = db.recall_across(&scopes, Query { text: query, k, principals: v.principals, as_of: v.as_of, ..Default::default() })?;
             if hits.is_empty() {
                 println!("nothing found");
             }
             for h in hits {
+                if !also.is_empty() {
+                    print!("{} ", h.scope);
+                }
                 show(&h.memory);
                 let mut why = vec![];
                 if let Some(r) = h.why.vector_rank {
