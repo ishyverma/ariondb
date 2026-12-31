@@ -285,6 +285,32 @@ fn nothing_leaks_after_forget_returns() {
     }
 }
 
+#[test]
+fn documents_are_replaced_as_a_whole() {
+    let d = tempfile::tempdir().unwrap();
+    let doc = |text: &str| NewDocument { name: "faq.md".into(), text: text.into(), readers: vec!["*".into()], ..Default::default() };
+    let ask = |db: &Db, t| {
+        let r = db.recall("s", Query { as_of: t, ..Query::new("answer", "me") }).unwrap();
+        let mut r: Vec<_> = r.into_iter().map(|r| r.memory.text).collect();
+        r.sort();
+        r
+    };
+    let db = open(d.path());
+    // Same source, but not a passage: it must survive.
+    db.remember("s", NewMemory { source: Some("faq.md".into()), ..NewMemory::new("answer by hand").readers(&["*"]) }).unwrap();
+    db.add_document("s", doc("# A\n\nanswer one\n\n# B\n\nanswer two")).unwrap();
+    tick();
+    let before = db.audit(1).unwrap()[0].at + 1;
+    tick();
+    drop(db);
+    let db = open(d.path()); // the passages must be known after a reopen too
+    db.add_document("s", doc("# A\n\nanswer three")).unwrap();
+    assert_eq!(ask(&db, None), ["A\n\nanswer three", "answer by hand"]);
+    assert_eq!(ask(&db, Some(before)), ["A\n\nanswer one", "B\n\nanswer two", "answer by hand"]);
+    let marked = NewDocument { metadata: [("part".to_string(), "9".to_string())].into(), ..doc("x") };
+    assert_eq!(code(db.add_document("s", marked)), "invalid");
+}
+
 /// A tiny embedding server: money words point one way, everything else the other.
 fn embedding_server() -> (String, std::sync::mpsc::Receiver<serde_json::Value>) {
     use std::io::{BufRead, BufReader, Read, Write};
