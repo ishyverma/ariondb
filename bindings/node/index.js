@@ -39,6 +39,9 @@ export class Db {
   rememberMany(scope, items) {
     return this.call("remember_many", { scope, items: items.map(clean) });
   }
+  addDocument(scope, document) {
+    return this.call("add_document", { scope, ...document });
+  }
   link(scope, link) {
     return this.call("link", { scope, ...link });
   }
@@ -46,7 +49,7 @@ export class Db {
     return this.call("end", { scope, id, at });
   }
   recall(scope, query) {
-    return this.call("recall", { scope, ...query });
+    return this.call("recall", { ...(Array.isArray(scope) ? { scopes: scope } : { scope }), ...query });
   }
   neighbors(scope, entity, options) {
     return this.call("neighbors", { scope, entity, ...options });
