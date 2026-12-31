@@ -1,5 +1,6 @@
 use crate::audit::{Audit, AuditEntry};
 use crate::crypto::{random, Contents, Key, Keyring, ScopeKey};
+use crate::document;
 use crate::embed::{Client, Embedder};
 use crate::engine::{Batch, Durability, Engine, EngineOptions};
 use crate::error::{corrupt, invalid, Error, Result};
@@ -280,6 +281,45 @@ impl Db {
 
     /// Stores many memories as one atomic write: all of them or none.
     pub fn remember_many(&self, scope: &str, items: Vec<NewMemory>) -> Result<Vec<u64>> {
+        self.store(scope, items, None)
+    }
+
+    /// Splits a document into passages and stores each as a memory. If the scope already
+    /// has a document with this name, its passages end in the same atomic write.
+    pub fn add_document(&self, scope: &str, d: NewDocument) -> Result<Vec<u64>> {
+        check_name("document name", &d.name)?;
+        let max = d.passage_chars.unwrap_or(1000);
+        if !document::PASSAGE.contains(&max) {
+            return Err(invalid("passage_chars must be 100 to 20000"));
+        }
+        if d.text.len() > 16 << 20 {
+            return Err(invalid("a document must be at most 16 MiB"));
+        }
+        if d.metadata.contains_key(DOCUMENT) || d.metadata.contains_key(PART) {
+            return Err(invalid("the metadata names \"document\" and \"part\" are set by add_document"));
+        }
+        let lower = d.name.to_lowercase();
+        let parts = document::split(&d.text, lower.ends_with(".md") || lower.ends_with(".markdown"), max);
+        if parts.is_empty() {
+            return Err(invalid("the document has no text"));
+        }
+        let items = parts.into_iter().enumerate().map(|(n, text)| {
+            let mut metadata = d.metadata.clone();
+            metadata.insert(DOCUMENT.into(), d.name.clone());
+            metadata.insert(PART.into(), (n + 1).to_string());
+            NewMemory {
+                text,
+                entities: d.entities.clone(),
+                readers: d.readers.clone(),
+                source: Some(d.source.clone().unwrap_or_else(|| d.name.clone())),
+                metadata,
+                ..Default::default()
+            }
+        });
+        self.store(scope, items.collect(), Some(&d.name))
+    }
+
+    fn store(&self, scope: &str, items: Vec<NewMemory>, document: Option<&str>) -> Result<Vec<u64>> {
         if items.is_empty() {
             return Ok(vec![]);
         }
@@ -343,6 +383,11 @@ impl Db {
                 return Err(invalid(format!("this scope uses vectors of length {}", ix.vectors.dim)));
             }
             let (mut ids, mut closures) = (vec![], HashMap::new());
+            for old in document.map(|d| ix.open_passages(d)).unwrap_or_default() {
+                let c = Closure { closed_at: now, valid_to: records[0].valid_from, by: None };
+                seal(&mut batch, key, MEMORY_END, old, &c)?;
+                closures.insert(old, c);
+            }
             for (n, r) in records.iter_mut().enumerate() {
                 let id = w.next_id + n as u64;
                 r.recorded_at = now;
