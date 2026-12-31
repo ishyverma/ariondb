@@ -80,4 +80,4 @@ Every binding calls the same function: an operation name plus JSON-like argument
 - **Indexes live in RAM.** Simple and fast, but it limits scope size. Vectors on disk would be the next big step.
 - **Writes within one scope queue up.** They share a flush only across scopes, or through `remember_many`.
 - **Publishing a write briefly blocks readers of that scope**, because adding to HNSW changes shared links. Storage snapshots do not block; this index does.
-- **Default clippy style, no `unsafe` in the core.** The compiler enforces it (`#![forbid(unsafe_code)]`). Only the thin C and Node layers need `unsafe`.
+- **No `unsafe` in the core.** The compiler enforces it (`#![forbid(unsafe_code)]`). Only the thin C and Node layers need `unsafe`.

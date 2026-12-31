@@ -35,12 +35,12 @@ Apple M3, 8 GB. 20,000 memories, 384 dimensions, encryption and audit log on, sy
 
 | Operation | p50 | p99 |
 |---|---|---|
-| Recall: vector + keyword + graph, 10 results | 0.23 ms | 0.39 ms |
-| Recall: vector only | 0.17 ms | 0.44 ms |
+| Recall: vector + keyword + graph, 10 results | 0.24 ms | 0.42 ms |
+| Recall: vector only | 0.18 ms | 0.79 ms |
 | Neighbours, 2 hops | 0.015 ms | 0.023 ms |
-| Single write, flushed to the physical disk | 3.0 ms | 4.3 ms |
+| Single write, flushed to the physical disk | 3.1 ms | 4.1 ms |
 
-Bulk insert runs at about 5,200 memories/s. The first query after opening takes about 130 ms because it loads the scope into memory.
+Bulk insert runs at about 5,000 memories/s. The first query after opening takes about 130 ms because it loads the scope into memory.
 
 [benchmarks/](benchmarks/README.md) compares graph reads and writes with HydraDB's open engine, and explains why that is not a like-for-like race.
 
