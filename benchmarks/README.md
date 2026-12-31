@@ -1,4 +1,39 @@
-# Speed
+# Benchmarks
+
+## Finding the right chat: LongMemEval
+
+[LongMemEval](https://github.com/xiaowu0162/LongMemEval) (Wu et al., ICLR 2025) asks questions about past chats. In its S version, each question comes with about 48 chat sessions, and the answer is in one or a few of them. This test stores the sessions, asks the question, and checks which sessions ArionDB returns first.
+
+Measured on 31 December 2026 on an Apple M3 with 8 GB: ArionDB 0.1.0, embeddings from `all-minilm` (45 MB) running on the same machine.
+
+| Setting | A right session in the first 5 | Every right session in the first 5 | Every right session in the first 10 | nDCG at 10 |
+|---|---|---|---|---|
+| Words and meaning (default) | **98.1%** | 89.6% | 95.3% | 93.2% |
+| Meaning only | 97.7% | 86.6% | 94.5% | 90.9% |
+| Words only | 96.8% | 84.3% | 91.7% | 89.6% |
+
+Picking 5 sessions at random would include a right one 19% of the time.
+
+| Kind of question, default setting | Questions | A right session in 5 | Every right session in 5 | Every right session in 10 |
+|---|---|---|---|---|
+| Something the assistant said | 56 | 100.0% | 100.0% | 100.0% |
+| A fact that changed later | 72 | 100.0% | 98.6% | 100.0% |
+| Something the user said | 64 | 96.9% | 96.9% | 100.0% |
+| A preference | 30 | 93.3% | 93.3% | 96.7% |
+| Several sessions together | 121 | 100.0% | 83.5% | 90.9% |
+| Dates and order | 127 | 96.1% | 81.1% | 92.1% |
+
+**How to read this.**
+
+- **It measures finding, not answering.** No language model wrote or graded an answer. Many published LongMemEval scores, including HydraDB's, are the share of questions answered correctly. Those are harder to get and cannot be compared with the numbers above.
+- It covers 470 of the 500 questions. The other 30 ask about things that were never said, so there is no session to find. LongMemEval's own retrieval test leaves them out too.
+- The weak spots are questions that need several sessions, or dates such as "10 days ago".
+- ArionDB ran with its default settings. Nothing was tuned on these questions.
+- A search took 2.9 ms (median) without the embedding: 50 results, over about 200 long exchanges, with four tests running at once.
+
+To repeat it (about 15 minutes), follow the first lines of [longmemeval.py](longmemeval.py).
+
+## Speed
 
 Apple M3, 8 GB. 20,000 memories, 384 dimensions, encryption and audit log on, synthetic clustered data. Run it yourself: `cargo run --release -p ariondb --example bench`.
 
@@ -11,7 +46,7 @@ Apple M3, 8 GB. 20,000 memories, 384 dimensions, encryption and audit log on, sy
 
 Bulk insert runs at about 5,000 memories/s. The first query after opening takes about 130 ms because it loads the scope into memory.
 
-## Comparison with HydraDB's open engine
+### Comparison with HydraDB's open engine
 
 Measured on 31 December 2026 on an Apple M3 with 8 GB of RAM. ArionDB 0.1.0, HydraDB 0.6.0 (official Docker image, local store, the single-node recipe from its README, telemetry off). A graph of 2,000 nodes and 9,983 edges, one Python client.
 
