@@ -161,6 +161,8 @@ pub struct Why {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Recalled {
+    /// Where it was found. Memory ids are only unique within a scope.
+    pub scope: String,
     pub score: f32,
     pub why: Why,
     pub memory: Memory,

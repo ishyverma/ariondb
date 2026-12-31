@@ -562,6 +562,13 @@ impl Db {
 
     /// Finds the most relevant memories the caller may see.
     pub fn recall(&self, scope: &str, q: Query) -> Result<Vec<Recalled>> {
+        self.recall_across(&[scope], q)
+    }
+
+    /// Searches several scopes and returns one ranked list, such as shared knowledge
+    /// together with one user's memories. Scopes that do not exist are skipped, because
+    /// a new user has none yet; it is an error only if none of them exists.
+    pub fn recall_across(&self, scopes: &[&str], q: Query) -> Result<Vec<Recalled>> {
         if q.principals.is_empty() {
             return Err(Error::PermissionRequired);
         }
@@ -571,26 +578,53 @@ impl Db {
         if q.vector.is_none() && q.text.trim().is_empty() {
             return Err(invalid("give a text, a vector, or both"));
         }
+        if scopes.is_empty() || scopes.len() > 100 {
+            return Err(invalid("give 1 to 100 scopes"));
+        }
+        let mut open = vec![];
+        for (n, name) in scopes.iter().enumerate() {
+            match self.scope(name, false) {
+                Ok(_) if scopes[..n].contains(name) => {}
+                Ok(s) => open.push((n, *name, s)),
+                Err(Error::ScopeNotFound) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        if open.is_empty() {
+            return Err(Error::ScopeNotFound);
+        }
         let unit = match (&q.vector, &self.embedder) {
             (Some(v), _) => Some(unit(v)?),
             (None, Some(e)) => e.embed(&[&q.text])?.first().map(|v| unit(v)).transpose()?,
             _ => None,
         };
-        let s = self.scope(scope, false)?;
+        // Always locked in the same order, or two calls could each wait for the other.
+        open.sort_unstable_by_key(|(_, name, _)| *name);
         // Held until the results are decrypted, so forgetting waits for running reads
         // and nothing can be returned after it.
-        let ix = s.index.read();
-        let key = ix.key()?;
-        if unit.as_ref().is_some_and(|v| ix.vectors.dim != 0 && v.len() != ix.vectors.dim) {
-            return Err(invalid(format!("this scope uses vectors of length {}", ix.vectors.dim)));
+        let mut held: Vec<_> = open.iter().map(|(n, name, s)| (*n, *name, s.index.read())).collect();
+        held.retain(|(.., ix)| ix.key.is_some()); // forgotten a moment ago
+        if held.is_empty() {
+            return Err(Error::ScopeNotFound);
         }
-        let eye = ix.eye(&q.view(), self.now())?;
-        let found = ix.recall(&eye, &q, unit.as_deref());
-        let out = found
-            .into_iter()
-            .map(|f| Ok(Recalled { score: f.score, why: f.why, memory: self.fetch(&ix, f.id, q.as_of)? }))
-            .collect::<Result<Vec<_>>>()?;
-        self.log_read("recall", key, &q.principals, out.len())?;
+        held.sort_unstable_by_key(|(n, ..)| *n);
+        let (mut out, now) = (vec![], self.now());
+        for (_, name, ix) in &held {
+            if unit.as_ref().is_some_and(|v| ix.vectors.dim != 0 && v.len() != ix.vectors.dim) {
+                return Err(invalid(format!("scope {name} uses vectors of length {}", ix.vectors.dim)));
+            }
+            let eye = ix.eye(&q.view(), now)?;
+            for f in ix.recall(&eye, &q, unit.as_deref()) {
+                let memory = self.fetch(ix, f.id, q.as_of)?;
+                out.push(Recalled { scope: name.to_string(), score: f.score, why: f.why, memory });
+            }
+        }
+        if held.len() > 1 {
+            out = merge(out, q.k);
+        }
+        for (_, name, ix) in &held {
+            self.log_read("recall", ix.key()?, &q.principals, out.iter().filter(|r| r.scope == *name).count())?;
+        }
         Ok(out)
     }
 
