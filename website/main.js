@@ -64,6 +64,12 @@
     return set;
   }
 
+  // The orange screen behind the install commands. Without WebGL 2 it is a plain dark panel.
+  const screen = window.FaultyTerminal?.($(".screen"), {
+    tint: "#ff571a", scale: 1.2, gridMul: [2, 1], digitSize: 1.3, timeScale: 0.4, scanlineIntensity: 0.4,
+    curvature: 0.1, brightness: 0.9, mouseStrength: 0.3, glitchAmount: 1, flickerAmount: 0.6, dpr: Math.min(devicePixelRatio, 1.5), pause: paused,
+  });
+
   // Parts appear once, when they first come into view.
   const watch = new IntersectionObserver((all) => all.forEach((e) => {
     if (!e.isIntersecting) return;
@@ -125,6 +131,7 @@
       pause.textContent = paused ? "Play motion" : "Pause motion";
       document.documentElement.classList.toggle("still", paused);
       space.pause(paused);
+      screen?.pause(paused);
       if (scroll) scroll.options.smoothWheel = !paused;
       player.pause(paused);
     };

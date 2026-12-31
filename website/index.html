@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#030b11">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/pixel.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="fonts/latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/sans.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 <script>document.documentElement.classList.add("js")</script>
 </head>
@@ -221,12 +221,14 @@
       <p class="lead">ArionDB is experimental: well tested, but with no outside security review and no production use.</p>
     </div>
     <div class="rise">
-      <div class="editor">
-        <button class="copy" type="button" data-copy="#install"><span>Copy</span></button>
-        <pre id="install" tabindex="0"><code>git clone https://github.com/ishyverma/ariondb
-cd ariondb
-scripts/test-bindings.sh
-bindings/python/.venv/bin/python examples/quickstart.py</code></pre>
+      <div class="screen">
+        <div class="editor">
+          <button class="copy" type="button" data-copy="#install"><span>Copy</span></button>
+          <pre id="install" tabindex="0"><code><span class="line">git clone https://github.com/ishyverma/ariondb
+</span><span class="line">cd ariondb
+</span><span class="line">scripts/test-bindings.sh
+</span><span class="line">bindings/python/.venv/bin/python examples/quickstart.py</span></code></pre>
+        </div>
       </div>
       <a class="button" href="https://github.com/ishyverma/ariondb/blob/main/docs/QUICKSTART.md">Read the quickstart</a>
     </div>
@@ -241,6 +243,7 @@ bindings/python/.venv/bin/python examples/quickstart.py</code></pre>
   </div>
 </footer>
 <script src="vendor/lenis.min.js"></script>
+<script src="vendor/faulty-terminal.js"></script>
 <script src="data.js"></script>
 <script src="speed.js"></script>
 <script src="graph.js"></script>
