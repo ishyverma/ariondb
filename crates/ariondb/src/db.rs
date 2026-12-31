@@ -1,5 +1,6 @@
 use crate::audit::{Audit, AuditEntry};
 use crate::crypto::{random, Contents, Key, Keyring, ScopeKey};
+use crate::embed::{Client, Embedder};
 use crate::engine::{Batch, Durability, Engine, EngineOptions};
 use crate::error::{corrupt, invalid, Error, Result};
 use crate::hnsw::dot;
@@ -40,10 +41,12 @@ pub struct Options {
     pub audit_reads: bool,
     pub memtable_mb: usize,
     pub cache_mb: usize,
+    /// Makes a vector for every memory and question that comes without one.
+    pub embedder: Option<Embedder>,
 }
 impl Default for Options {
     fn default() -> Self {
-        Options { durability: Durability::Full, audit_reads: true, memtable_mb: 32, cache_mb: 64 }
+        Options { durability: Durability::Full, audit_reads: true, memtable_mb: 32, cache_mb: 64, embedder: None }
     }
 }
 
@@ -69,6 +72,7 @@ pub struct Db {
     scopes: Mutex<HashMap<String, Arc<Slot>>>,
     audit: Mutex<Audit>,
     clock: AtomicI64,
+    embedder: Option<Client>,
     opts: Options,
     _lock: File,
 }
@@ -120,6 +124,7 @@ impl Db {
         if !(1..=1024).contains(&opts.memtable_mb) || opts.cache_mb > 1 << 20 {
             return Err(invalid("memtable_mb must be 1 to 1024 and cache_mb at most 1048576"));
         }
+        let embedder = opts.embedder.clone().map(Client::new).transpose()?;
         let dir = path.as_ref();
         std::fs::create_dir_all(dir)?;
         #[cfg(unix)]
@@ -148,6 +153,7 @@ impl Db {
             scopes: Mutex::default(),
             audit: Mutex::new(audit),
             clock: AtomicI64::new(0),
+            embedder,
             opts,
             _lock: lock,
         })
@@ -313,6 +319,17 @@ impl Db {
                 valid_to: m.valid_to,
                 replaces: m.replaces,
             });
+        }
+        // Before any lock is taken: the server may be slow.
+        if let Some(e) = &self.embedder {
+            let mut bare: Vec<_> = records.iter_mut().filter(|r| r.vector.is_none()).collect();
+            let vectors = e.embed(&bare.iter().map(|r| r.text.as_str()).collect::<Vec<_>>())?;
+            for (r, v) in bare.iter_mut().zip(vectors) {
+                if *dim.get_or_insert(v.len()) != v.len() {
+                    return Err(invalid("vectors in one scope must have the same length"));
+                }
+                r.vector = Some(unit(&v)?);
+            }
         }
         let s = self.scope(scope, true)?;
         let mut w = s.writer.lock();
@@ -509,7 +526,11 @@ impl Db {
         if q.vector.is_none() && q.text.trim().is_empty() {
             return Err(invalid("give a text, a vector, or both"));
         }
-        let unit = q.vector.as_deref().map(unit).transpose()?;
+        let unit = match (&q.vector, &self.embedder) {
+            (Some(v), _) => Some(unit(v)?),
+            (None, Some(e)) => e.embed(&[&q.text])?.first().map(|v| unit(v)).transpose()?,
+            _ => None,
+        };
         let s = self.scope(scope, false)?;
         // Held until the results are decrypted, so forgetting waits for running reads
         // and nothing can be returned after it.
