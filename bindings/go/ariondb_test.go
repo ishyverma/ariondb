@@ -143,6 +143,15 @@ func TestMethods(t *testing.T) {
 	if m.Text != "Ana likes tea" {
 		t.Fatal(m)
 	}
+	ids, err := db.AddDocument("docs", NewDocument{Name: "tea.md", Text: "# Tea\n\nHot.\n\n# Milk\n\nCold.", Readers: []string{"*"}})
+	check(err)
+	both, err := db.RecallAcross([]string{"s", "docs", "missing"}, Query{View: As("s"), Text: "tea", K: 2})
+	check(err)
+	if len(ids) != 2 || len(both) != 2 || both[0].Scope == both[1].Scope {
+		t.Fatal(ids, both)
+	}
+	_, err = db.ForgetScope("docs")
+	check(err)
 	check(db.End("s", id, nil))
 	h, err := db.History("s", id, As("s"))
 	check(err)

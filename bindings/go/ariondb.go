@@ -46,6 +46,15 @@ type Options struct {
 	SkipReads  bool   `json:"-"`                    // do not record reads in the audit log
 	MemtableMB int    `json:"memtable_mb,omitempty"`
 	CacheMB    int    `json:"cache_mb,omitempty"`
+	// Embedder makes a vector for every memory and question that comes without one.
+	Embedder *Embedder `json:"embedder,omitempty"`
+}
+
+// Embedder is any server with an OpenAI-style /embeddings address. Texts and questions are sent to it.
+type Embedder struct {
+	URL   string `json:"url"` // without "/embeddings", e.g. "http://localhost:11434/v1"
+	Model string `json:"model"`
+	Key   string `json:"key,omitempty"`
 }
 
 // NewMemory is a memory to store. Only Text is required. Times are Unix milliseconds.
@@ -59,6 +68,17 @@ type NewMemory struct {
 	ValidFrom *int64            `json:"valid_from,omitempty"`
 	ValidTo   *int64            `json:"valid_to,omitempty"`
 	Replaces  uint64            `json:"replaces,omitempty"`
+}
+
+// NewDocument is text to split into passages. Adding the same Name again replaces the document.
+type NewDocument struct {
+	Name         string            `json:"name"` // ".md" files are split at headings
+	Text         string            `json:"text"`
+	Entities     []string          `json:"entities,omitempty"`
+	Readers      []string          `json:"readers,omitempty"`
+	Source       string            `json:"source,omitempty"`
+	Metadata     map[string]string `json:"metadata,omitempty"`
+	PassageChars int               `json:"passage_chars,omitempty"` // default 1000
 }
 
 // NewLink is a relationship From --Relation--> To.
@@ -117,6 +137,7 @@ type Why struct {
 }
 
 type Recalled struct {
+	Scope  string  `json:"scope"` // memory ids are only unique within a scope
 	Score  float32 `json:"score"`
 	Why    Why     `json:"why"`
 	Memory Memory  `json:"memory"`
@@ -268,6 +289,14 @@ func (d *DB) RememberMany(scope string, items []NewMemory) ([]uint64, error) {
 	}{scoped{scope}, items})
 }
 
+// AddDocument stores each passage as a memory and returns their ids.
+func (d *DB) AddDocument(scope string, doc NewDocument) ([]uint64, error) {
+	return call[[]uint64](d, "add_document", struct {
+		scoped
+		NewDocument
+	}{scoped{scope}, doc})
+}
+
 func (d *DB) Link(scope string, l NewLink) (uint64, error) {
 	return call[uint64](d, "link", struct {
 		scoped
@@ -284,13 +313,22 @@ func (d *DB) End(scope string, id uint64, at *int64) error {
 }
 
 func (d *DB) Recall(scope string, q Query) ([]Recalled, error) {
+	return d.RecallAcross([]string{scope}, q)
+}
+
+// RecallAcross searches several scopes and returns one ranked list. Scopes that do not
+// exist are skipped; it is an error only if none of them exists.
+func (d *DB) RecallAcross(scopes []string, q Query) ([]Recalled, error) {
 	if q.Principals == nil {
 		q.Principals = []string{}
 	}
+	if scopes == nil {
+		scopes = []string{}
+	}
 	return call[[]Recalled](d, "recall", struct {
-		scoped
+		Scopes []string `json:"scopes"`
 		Query
-	}{scoped{scope}, q})
+	}{scopes, q})
 }
 
 func (d *DB) Neighbors(scope, entity string, hops int, v View) ([]Neighbor, error) {
