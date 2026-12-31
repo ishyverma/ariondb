@@ -286,6 +286,27 @@ fn nothing_leaks_after_forget_returns() {
 }
 
 #[test]
+fn recall_across_scopes_ranks_by_relevance_and_keeps_permissions() {
+    let d = tempfile::tempdir().unwrap();
+    let db = open(d.path());
+    let v = |a: f32, b: f32| vec![a, b];
+    db.remember("weak", NewMemory::new("one").readers(&["*"]).vector(v(0.1, 1.0))).unwrap();
+    db.remember("weak", NewMemory::new("two").readers(&["*"]).vector(v(0.0, 1.0))).unwrap();
+    db.remember("good", NewMemory::new("three").readers(&["ana"]).vector(v(1.0, 0.0))).unwrap();
+    db.remember("good", NewMemory::new("four").readers(&["*"]).vector(v(1.0, 0.2))).unwrap();
+    let q = |who: &str| Query { vector: Some(v(1.0, 0.0)), k: 3, ..Query::new("", who) };
+    // "one" is the best of its scope, but both facts of the other scope are closer.
+    let r = db.recall_across(&["weak", "good", "weak", "none"], q("ana")).unwrap();
+    assert_eq!(texts(&r), ["three", "four", "one"]);
+    assert_eq!(r.iter().map(|r| r.why.vector_rank.unwrap()).collect::<Vec<_>>(), [1, 2, 3]);
+    assert_eq!((r[0].scope.as_str(), r[2].scope.as_str()), ("good", "weak"));
+    assert_eq!(texts(&db.recall_across(&["weak", "good"], q("bob")).unwrap()), ["four", "one", "two"]);
+    assert_eq!(code(db.recall_across(&["good", "weak"], Query { principals: vec![], ..q("x") })), "permission_required");
+    db.remember("long", NewMemory::new("x").vector(vec![1.0; 3])).unwrap();
+    assert_eq!(code(db.recall_across(&["good", "long"], q("ana"))), "invalid");
+}
+
+#[test]
 fn documents_are_replaced_as_a_whole() {
     let d = tempfile::tempdir().unwrap();
     let doc = |text: &str| NewDocument { name: "faq.md".into(), text: text.into(), readers: vec!["*".into()], ..Default::default() };
