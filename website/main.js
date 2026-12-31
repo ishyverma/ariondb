@@ -279,7 +279,7 @@
     const W = plot.clientWidth, small = W < 620, H = small ? 230 : 300;
     if (!W || W === drawn) return;
     drawn = W;
-    const L = 58, R = small ? 62 : 170, T = 14, B = 40, TOP = 0.22;
+    const L = 58, R = small ? 66 : 184, T = 14, B = 40, TOP = 0.22;
     const x = (n) => L + (n / 40000) * (W - L - R), y = (ms) => T + (1 - ms / TOP) * (H - T - B);
     const art = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `Median recall time: ${speed.map((p) => `${p.median} ms at ${p.memories.toLocaleString("en")} memories`).join(", ")}.` });
     for (const ms of [0, 0.1, 0.2]) {

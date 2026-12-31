@@ -1,14 +1,33 @@
-// The picture at the top: a ball of connected memories, drawn on a canvas.
+// The picture at the top: a cloud of connected memories, drawn on a canvas.
 // Now and then a search runs through it and ends at a memory. Drag to turn it, point at a dot to see its name.
 window.memorySpace = (root, answers, graph) => {
   const canvas = root.querySelector("canvas"), g = canvas.getContext("2d"), tip = root.querySelector(".tip");
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  // The data lies on five sheets. Each sheet becomes a slice of the ball, with some depth so that no edge shows.
-  const nodes = graph.points.map(([name, kind, layer, x, z], i) => {
-    const y = ((layer + ((i * 0.618) % 1)) / 5) * 2 - 1, wide = (Math.sqrt(1 - y * y) * 1.35) / Math.max(1, Math.hypot(x, z) * 1.35);
-    return { name, kind: graph.kinds[kind], x: x * wide, y, z: z * wide, near: [] };
-  });
+  const nodes = graph.points.map(([name, kind]) => ({ name, kind: graph.kinds[kind], near: [] }));
   graph.links.forEach(([a, b]) => { nodes[a].near.push(b); nodes[b].near.push(a); });
+  scatter();
+
+  /** A loose cloud: the best connected dots crowd the middle, the others hang around it. The same one on every visit. */
+  function scatter() {
+    let seed = 11;
+    const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    [...nodes].sort((a, b) => b.near.length - a.near.length).forEach((n, rank) => {
+      const y = random() * 2 - 1, angle = random() * 2 * Math.PI, flat = Math.sqrt(1 - y * y);
+      const r = (0.24 + 0.9 * (rank / nodes.length) ** 0.6) * (0.6 + 0.6 * random());
+      Object.assign(n, { x: Math.cos(angle) * flat * r, y: y * r, z: Math.sin(angle) * flat * r });
+    });
+    // Linked dots pull each other a little closer, so the lines are not all long.
+    for (let pass = 0; pass < 3; pass++) for (const n of nodes) for (const k of ["x", "y", "z"]) {
+      n[k] += (n.near.reduce((sum, m) => sum + nodes[m][k], 0) / Math.max(1, n.near.length) - n[k]) * 0.1;
+    }
+    const far = nodes.map((n) => Math.hypot(n.x, n.y, n.z)).sort((a, b) => a - b).at(-16);
+    for (const n of nodes) {
+      const fit = 1 / Math.max(far, Math.hypot(n.x, n.y, n.z));
+      n.x *= fit;
+      n.y *= fit;
+      n.z *= fit;
+    }
+  }
   const goals = answers.map((text) => nodes.findIndex((n) => n.name === text && n.kind === "Memory")).filter((i) => i >= 0);
 
   /** Shortest way through the graph, as a list of nodes. */
@@ -62,10 +81,10 @@ window.memorySpace = (root, answers, graph) => {
     for (let band = 0; band < 4; band++) stroke(`rgba(214, 204, 199, ${(0.07 + band * 0.055) * dim})`, 1, () => {
       for (const [a, b] of graph.links) if (Math.min(3, Math.floor(((at[a][2] + at[b][2]) / 2 + 1) * 2)) === band) line(at[a], at[b]);
     });
-    for (const p of at) {
+    at.forEach((p, i) => {
       g.fillStyle = `rgba(244, 239, 236, ${Math.max(0.12, 0.42 + p[2] * 0.4) * dim})`;
-      square(p, 2.2 + p[2] * 0.7);
-    }
+      square(p, 1.8 + nodes[i].near.length * 0.45 + p[2] * 0.8);
+    });
     if (held >= 0 && focus > 0.01) {
       stroke(`rgba(255, 87, 26, ${focus})`, 1.25, () => nodes[held].near.forEach((k) => line(at[held], at[k])));
       g.fillStyle = `rgba(255, 87, 26, ${focus})`;
