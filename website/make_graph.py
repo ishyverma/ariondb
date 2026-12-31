@@ -10,8 +10,8 @@ from pathlib import Path
 
 import ariondb
 
-r = random.Random(7)
-PER_DAY = 44
+r = random.Random(23)
+POINTS, HUBS, TAILS = 150, 11, 5
 FACTS = ["On the monthly plan", "Asked for a refund", "Refund is with finance", "Moved to annual plan", "Refund approved"]
 first = "Maya Priya Sam Hana Leo Ines Omar Ana Ravi Noor Theo Mei Jonas Zara Ivan Lucia Kofi Elif Tomas Aiko".split()
 last = "Chen Shah Ortiz Kaya Berg Silva Haddad Novak Mensah Ito".split()
@@ -28,30 +28,62 @@ for pool in names.values():
     r.shuffle(pool)
 
 nodes, links = [], set()
-for day, fact in enumerate(FACTS):
-    nodes.append({"name": fact, "kind": "Memory", "day": day, "x": 0.5, "z": 0.12})
-    placed = [(0.5, 0.12)]
-    while len(placed) < PER_DAY:
-        # Keep points apart, so that each can be pointed at.
-        x, z = r.uniform(-0.72, 0.72), r.uniform(-0.72, 0.72)
-        if all(math.dist((x, z), p) > 0.115 for p in placed):
-            placed.append((x, z))
-            kind = r.choices(list(names), weights=[5, 3, 2, 4, 3, 2])[0]
-            nodes.append({"name": names[kind].pop(), "kind": kind, "day": day, "x": round(x, 3), "z": round(z, 3)})
 
 
-def near(i, day):
-    a = nodes[i]
-    same = [k for k, n in enumerate(nodes) if n["day"] == day and k != i]
-    return sorted(same, key=lambda k: math.dist((a["x"], a["z"]), (nodes[k]["x"], nodes[k]["z"])))
+def add(at, name=None):
+    kind = "Memory" if name else r.choices(list(names), weights=[5, 3, 2, 4, 3, 2])[0]
+    nodes.append({"name": name or names[kind].pop(), "kind": kind, "at": at})
+    return len(nodes) - 1
 
 
-for i, n in enumerate(nodes):
-    for k in near(i, n["day"])[: 4 if n["kind"] == "Memory" else r.choice([1, 2, 2, 3])]:
-        links.add((min(i, k), max(i, k)))
-    if n["day"] and i % 5 == 2:
-        k = near(i, n["day"] - 1)[0]
-        links.add((k, i))
+def link(a, b):
+    links.add((min(a, b), max(a, b)))
+
+
+def spot():
+    """A random place in a ball with dents and bulges, so that its outline is uneven."""
+    while True:
+        x, y, z = (r.uniform(-1, 1) for _ in range(3))
+        far = math.hypot(x, y, z)
+        if 0 < far < 0.86 + 0.14 * math.sin(3 * math.atan2(y, x) + 1) + 0.08 * math.sin(5 * math.atan2(z, x)):
+            return x, y, z
+
+
+def near(i):
+    return sorted((k for k in range(len(nodes)) if k != i), key=lambda k: math.dist(nodes[i]["at"], nodes[k]["at"]))
+
+
+while len(nodes) < POINTS:
+    # Keep points apart, so that each can be pointed at.
+    at = spot()
+    if all(math.dist(at, n["at"]) > 0.13 for n in nodes):
+        add(at, FACTS[len(nodes)] if len(nodes) < len(FACTS) else None)
+
+# Everything knows a few things close by. A few hubs in the middle know many.
+for i in range(POINTS):
+    for k in r.sample(near(i)[:9], r.choice([1, 1, 2, 2])):
+        link(i, k)
+hubs = []
+for i in sorted(range(len(FACTS), POINTS), key=lambda i: math.hypot(*nodes[i]["at"])):
+    if len(hubs) < HUBS and all(math.dist(nodes[i]["at"], nodes[h]["at"]) > 0.34 for h in hubs):
+        hubs.append(i)
+        for k in r.sample(near(i)[:44], r.randint(10, 14)):
+            link(i, k)
+# Loose strands: each leaves the edge, wanders around it and sometimes comes back.
+edge = sorted(range(POINTS), key=lambda i: -math.hypot(*nodes[i]["at"][:2]))
+for t in range(TAILS):
+    here = edge[t * 6]
+    x, y, z = nodes[here]["at"]
+    angle, far, way = math.atan2(y, x), math.hypot(x, y), r.choice([-1, 1])
+    for _ in range(r.randint(3, 4)):
+        angle += way * r.uniform(0.16, 0.3)
+        far = min(1, far + r.uniform(0, 0.12))
+        z *= 0.6
+        there = add((math.cos(angle) * far, math.sin(angle) * far, z))
+        link(here, there)
+        here = there
+    if t % 2:
+        link(here, near(here)[1])
 
 with tempfile.TemporaryDirectory() as d, ariondb.open(f"{d}/graph.arion", "pw", durability="process") as db:
     for a, b in sorted(links):
@@ -67,8 +99,8 @@ with tempfile.TemporaryDirectory() as d, ariondb.open(f"{d}/graph.arion", "pw", 
 kinds = ["Memory", *names]
 Path(__file__).with_name("graph.js").write_text(
     "// Made by make_graph.py: example names, with links read back from ArionDB.\n"
-    "// Points are [name, kind, day, x, z].\n"
+    "// Points are [name, kind, x, y, z].\n"
     "window.ARION_GRAPH = " + json.dumps({
-        "kinds": kinds, "points": [[n["name"], kinds.index(n["kind"]), n["day"], n["x"], n["z"]] for n in nodes],
+        "kinds": kinds, "points": [[n["name"], kinds.index(n["kind"]), *(round(v, 3) for v in n["at"])] for n in nodes],
         "links": sorted(found)}, separators=(",", ":")) + ";\n")
 print(len(nodes), "points,", len(found), "links")

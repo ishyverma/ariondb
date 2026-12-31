@@ -117,6 +117,7 @@ section:focus { outline: none; }
 
 .stage { position: relative; aspect-ratio: 1; }
 .space { position: relative; z-index: 0; }
+.stage::before { content: ""; position: absolute; z-index: -1; inset: -32px; pointer-events: none; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14'%3E%3Cpath d='M6 6h2v2H6z' fill='%23fff' opacity='.1'/%3E%3C/svg%3E") 50% 50%; mask-image: radial-gradient(closest-side, #000 55%, transparent); }
 .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: pan-y; cursor: grab; }
 .stage canvas.held { cursor: grabbing; }
 .tip { position: absolute; left: 0; top: 0; padding: 6px 10px 7px; background: rgb(11 8 7 / .82); white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity var(--fast) ease; }

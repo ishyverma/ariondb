@@ -3,31 +3,13 @@
 window.memorySpace = (root, answers, graph) => {
   const canvas = root.querySelector("canvas"), g = canvas.getContext("2d"), tip = root.querySelector(".tip");
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const nodes = graph.points.map(([name, kind]) => ({ name, kind: graph.kinds[kind], near: [] }));
+  const nodes = graph.points.map(([name, kind, x, y, z]) => ({ name, kind: graph.kinds[kind], x, y, z, near: [] }));
   graph.links.forEach(([a, b]) => { nodes[a].near.push(b); nodes[b].near.push(a); });
-  scatter();
-
-  /** A loose cloud: the best connected dots crowd the middle, the others hang around it. The same one on every visit. */
-  function scatter() {
-    let seed = 11;
-    const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    [...nodes].sort((a, b) => b.near.length - a.near.length).forEach((n, rank) => {
-      const y = random() * 2 - 1, angle = random() * 2 * Math.PI, flat = Math.sqrt(1 - y * y);
-      const r = (0.24 + 0.9 * (rank / nodes.length) ** 0.6) * (0.6 + 0.6 * random());
-      Object.assign(n, { x: Math.cos(angle) * flat * r, y: y * r, z: Math.sin(angle) * flat * r });
-    });
-    // Linked dots pull each other a little closer, so the lines are not all long.
-    for (let pass = 0; pass < 3; pass++) for (const n of nodes) for (const k of ["x", "y", "z"]) {
-      n[k] += (n.near.reduce((sum, m) => sum + nodes[m][k], 0) / Math.max(1, n.near.length) - n[k]) * 0.1;
-    }
-    const far = nodes.map((n) => Math.hypot(n.x, n.y, n.z)).sort((a, b) => a - b).at(-16);
-    for (const n of nodes) {
-      const fit = 1 / Math.max(far, Math.hypot(n.x, n.y, n.z));
-      n.x *= fit;
-      n.y *= fit;
-      n.z *= fit;
-    }
-  }
+  // Specks around the cloud, for depth. They stand for nothing.
+  const dust = Array.from({ length: 46 }, (_, i) => {
+    const y = 1 - (2 * i + 1) / 46, angle = i * 2.4, r = 0.9 + 0.13 * ((i * 0.618) % 1);
+    return { x: Math.cos(angle) * Math.sqrt(1 - y * y) * r, y: y * r, z: Math.sin(angle) * Math.sqrt(1 - y * y) * r };
+  });
   const goals = answers.map((text) => nodes.findIndex((n) => n.name === text && n.kind === "Memory")).filter((i) => i >= 0);
 
   /** Shortest way through the graph, as a list of nodes. */
@@ -40,7 +22,7 @@ window.memorySpace = (root, answers, graph) => {
     return path;
   };
 
-  const DRIFT = 0.06, TILT = 0.32; // radians a second when nobody touches it, and how far it leans
+  const DRIFT = 0.06, TILT = 0.2; // radians a second when nobody touches it, and how far it leans
   const DRAW = 1500, HOLD = 5200, REST = 6400; // milliseconds: the search, the answer, and the pause after it
   let turn = 0.5, speed = calm ? 0 : DRIFT, focus = 0, path = [], since = 0, clock = 0, last = 0, frame = 0, round = 0;
   let seen = true, hover = -1, held = -1, drag = null, w = 0, h = 0, R = 0, at = [];
@@ -62,14 +44,9 @@ window.memorySpace = (root, answers, graph) => {
     lines();
     g.stroke();
   };
-  /** Puts the name beside its dot, on the side the search did not come from. */
-  const label = (i, from) => {
-    const [x, y] = at[i], room = 18 + tip.offsetWidth, right = x + room < w && (x < room || !(from >= 0) || at[from][0] <= x);
+  const label = (i) => {
+    const [x, y] = at[i], right = x + 18 + tip.offsetWidth < w;
     tip.style.transform = `translate(${(right ? x + 14 : x - 14 - tip.offsetWidth).toFixed(1)}px, ${(y - tip.offsetHeight / 2).toFixed(1)}px)`;
-  };
-  const say = (name, more) => {
-    tip.firstElementChild.textContent = name;
-    tip.lastElementChild.textContent = more;
   };
 
   function draw() {
@@ -78,12 +55,14 @@ window.memorySpace = (root, answers, graph) => {
     g.clearRect(0, 0, w, h);
     const dim = 1 - 0.55 * focus;
     // Four depths, each drawn in one go: near lines are a little brighter than far ones.
-    for (let band = 0; band < 4; band++) stroke(`rgba(214, 204, 199, ${(0.07 + band * 0.055) * dim})`, 1, () => {
+    for (let band = 0; band < 4; band++) stroke(`rgba(214, 204, 199, ${(0.12 + band * 0.09) * dim})`, 1, () => {
       for (const [a, b] of graph.links) if (Math.min(3, Math.floor(((at[a][2] + at[b][2]) / 2 + 1) * 2)) === band) line(at[a], at[b]);
     });
+    g.fillStyle = `rgba(244, 239, 236, ${0.2 * dim})`;
+    dust.forEach((d) => square(place(d), 1.5));
     at.forEach((p, i) => {
-      g.fillStyle = `rgba(244, 239, 236, ${Math.max(0.12, 0.42 + p[2] * 0.4) * dim})`;
-      square(p, 1.8 + nodes[i].near.length * 0.45 + p[2] * 0.8);
+      g.fillStyle = `rgba(244, 239, 236, ${Math.max(0.22, 0.56 + p[2] * 0.4) * dim})`;
+      square(p, 2.5 + Math.min(12, nodes[i].near.length) * 0.32 + p[2] * 0.8);
     });
     if (held >= 0 && focus > 0.01) {
       stroke(`rgba(255, 87, 26, ${focus})`, 1.25, () => nodes[held].near.forEach((k) => line(at[held], at[k])));
@@ -101,18 +80,15 @@ window.memorySpace = (root, answers, graph) => {
       g.fillStyle = `rgba(255, 87, 26, ${fade})`;
       path.forEach((n, i) => t >= i && square(at[n], i === legs && t > legs - 0.02 ? 8 : 4));
     }
-    if (hover < 0) tip.classList.toggle("on", path.length > 1 && (calm || (age > DRAW * 0.8 && age < HOLD - 300)));
-    const named = hover >= 0 ? hover : path.at(-1);
-    if (named >= 0) label(named, hover >= 0 ? -1 : path.at(-2));
+    if (hover >= 0) label(hover);
   }
 
   function start() {
     since = clock;
     const goal = goals[round++ % goals.length];
-    // A route of three to five steps is long enough to see and short enough to follow.
+    // A route of two to four steps is long enough to see and short enough to follow.
     const starts = nodes.map((_, i) => i).filter((i) => i !== goal).sort(() => Math.random() - 0.5);
-    path = starts.map((i) => route(i, goal)).find((p) => p.length > 3 && p.length < 7) ?? [];
-    if (hover < 0) say(nodes[goal].name, "found by its links");
+    path = starts.map((i) => route(i, goal)).find((p) => p.length > 2 && p.length < 6) ?? [];
   }
   function tick(t) {
     const dt = Math.min(50, last ? t - last : 16) / 1000;
@@ -156,9 +132,10 @@ window.memorySpace = (root, answers, graph) => {
     if (i >= 0) {
       held = i;
       const links = nodes[i].near.length;
-      say(nodes[i].name, `${nodes[i].kind} · ${links} ${links === 1 ? "link" : "links"}`);
-      tip.classList.add("on");
-    } else if (path.length) say(nodes[path.at(-1)].name, "found by its links");
+      tip.firstElementChild.textContent = nodes[i].name;
+      tip.lastElementChild.textContent = `${nodes[i].kind} · ${links} ${links === 1 ? "link" : "links"}`;
+    }
+    tip.classList.toggle("on", i >= 0);
     wake();
   }
   canvas.addEventListener("pointerdown", (e) => {
@@ -211,7 +188,7 @@ window.memorySpace = (root, answers, graph) => {
     canvas.width = w * dpr;
     canvas.height = h * dpr;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    R = Math.min(w, h) * 0.435;
+    R = Math.min(w, h) * 0.47;
     draw();
     wake();
   }).observe(canvas);
