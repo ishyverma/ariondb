@@ -47,6 +47,13 @@ class Db:
         fixed = [{**i, "vector": _vector(i["vector"])} if "vector" in i else i for i in items]
         return self.call("remember_many", scope=scope, items=fixed)
 
+    def add_document(self, scope: str, name: str, text: str, *, entities: Sequence[str] = (), readers: Sequence[str] = (),
+                     source: str | None = None, metadata: dict[str, str] | None = None,
+                     passage_chars: int | None = None) -> list[int]:
+        """Splits text or Markdown into passages. Adding the same name again replaces the document."""
+        return self.call("add_document", scope=scope, name=name, text=text, entities=list(entities), readers=list(readers),
+                         **_given(source=source, metadata=metadata, passage_chars=passage_chars))
+
     def link(self, scope: str, from_: str, relation: str, to: str, *, source_memory: int | None = None,
              readers: Sequence[str] = (), valid_from: int | None = None, valid_to: int | None = None,
              exclusive: bool = False) -> int:
@@ -56,9 +63,11 @@ class Db:
     def end(self, scope: str, id: int, *, at: int | None = None) -> None:
         self.call("end", scope=scope, id=id, at=at)
 
-    def recall(self, scope: str, text: str = "", *, principals: Sequence[str], vector: Any = None, k: int = 10,
+    def recall(self, scope: str | Sequence[str], text: str = "", *, principals: Sequence[str], vector: Any = None, k: int = 10,
                hops: int = 1, ef: int = 64, as_of: int | None = None, valid_at: int | None = None) -> list[dict[str, Any]]:
-        return self.call("recall", scope=scope, text=text, principals=list(principals), k=k, hops=hops, ef=ef,
+        """Searches one scope, or a list of scopes together. In a list, scopes that do not exist are skipped."""
+        where = {"scope": scope} if isinstance(scope, str) else {"scopes": list(scope)}
+        return self.call("recall", **where, text=text, principals=list(principals), k=k, hops=hops, ef=ef,
                          **_given(vector=_vector(vector), as_of=as_of, valid_at=valid_at))
 
     def neighbors(self, scope: str, entity: str, *, principals: Sequence[str], hops: int = 1, limit: int = 100,
@@ -111,5 +120,9 @@ class Db:
 
 
 def open(path: str | PathLike[str], passphrase: str, **options: Any) -> Db:
-    """Opens or creates a database. Options: durability, audit_reads, memtable_mb, cache_mb."""
+    """Opens or creates a database. Options: durability, audit_reads, memtable_mb, cache_mb, embedder.
+
+    embedder={"url": "http://localhost:11434/v1", "model": "...", "key": "..."} makes vectors for you, using any
+    server with an OpenAI-style /embeddings address. Texts and questions are sent to it.
+    """
     return Db(path, passphrase, **options)
