@@ -44,16 +44,24 @@
       <a class="button plain" href="#uses">See examples</a>
     </div>
     <div class="setup">
-      <button class="command" type="button" data-copy="#prompt"><i></i><b>Copy setup prompt</b> for your agent<span>Copy</span></button>
-      <button class="more" type="button" aria-expanded="false" aria-controls="prompt" aria-label="Show the prompt"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 6 5 5 5-5"/></svg></button>
-      <pre id="prompt">Add ArionDB to this project as the memory of our agent.
+      <button class="command" type="button"><i></i><b>Copy setup prompt</b> for your agent
+        <span class="copy-icon" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M5.5 5.5h8v8h-8zM10.5 5.5v-3h-8v8h3"/></svg><svg viewBox="0 0 16 16"><path d="m3 8.5 3.5 3.5L13 4.5"/></svg></span></button>
+      <button class="more" type="button" aria-expanded="false" aria-controls="open-in" aria-label="More ways to use the prompt"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 6 5 5 5-5"/></svg></button>
+      <div class="menu-box" id="open-in">
+        <a data-ask="https://claude.ai/new?q=" href="https://claude.ai/new" target="_blank" rel="noopener">Open in Claude <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a>
+        <a data-ask="https://chatgpt.com/?q=" href="https://chatgpt.com/" target="_blank" rel="noopener">Open in ChatGPT <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a>
+        <hr>
+        <a class="quiet" href="https://github.com/ishyverma/ariondb/blob/main/docs/QUICKSTART.md" target="_blank" rel="noopener">See what it does <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a>
+      </div>
+      <span class="sr" role="status" id="copied"></span>
+      <script type="text/plain" id="prompt">Add ArionDB to this project as the memory of our agent.
 
 1. Read https://github.com/ishyverma/ariondb: README.md, then docs/CONCEPTS.md.
 2. Packages are not published yet. Clone the repository and run scripts/test-bindings.sh to build it.
 3. Open one database. Read its passphrase from an environment variable, never from the code.
 4. Put shared knowledge in one scope with readers ["*"], and each user's memories in a scope of their own.
 5. Take the user's identity from the signed-in session and pass it as principals on every recall.
-6. Show me your plan before you change any files.</pre>
+6. Show me your plan before you change any files.</script>
     </div>
     <p class="small">No account needed. It runs on your machine.</p>
   </div>
@@ -232,6 +240,7 @@ bindings/python/.venv/bin/python examples/quickstart.py</code></pre>
     <p>Design and ideas inspired by <a href="https://hydradb.com">HydraDB</a>, with thanks. Not affiliated with or endorsed by HydraDB.</p>
   </div>
 </footer>
+<script src="vendor/lenis.min.js"></script>
 <script src="data.js"></script>
 <script src="speed.js"></script>
 <script src="graph.js"></script>

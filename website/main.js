@@ -17,6 +17,20 @@
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let paused = calm;
 
+  // Scrolling with a little weight: the page follows the wheel and glides to a stop.
+  // Touch screens keep their own scrolling, and so does anyone who asks for less motion.
+  const scroll = calm || !window.Lenis ? null : new window.Lenis({ duration: 1.25, wheelMultiplier: 0.85, autoRaf: true });
+  if (scroll) document.addEventListener("click", (e) => {
+    const link = e.target.closest("a[href^='#']");
+    // From the keyboard, or with a key held down, the browser's own jump is the right one.
+    if (!link || paused || !e.detail || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    const to = link.hash ? $(link.hash) : document.body;
+    e.preventDefault();
+    history.pushState(null, "", link.hash || location.pathname);
+    const top = link.hash ? to.getBoundingClientRect().top + scrollY - 63 : 0;
+    scroll.scrollTo(top, { onComplete: () => link.hash && (to.setAttribute("tabindex", "-1"), to.focus({ preventScroll: true })) });
+  });
+
   /** Tabs with arrow keys, as the ARIA pattern asks. Returns a function that selects one. */
   function tabs(box, panel, buttons, pick) {
     buttons.forEach((b, i) => {
@@ -111,6 +125,7 @@
       pause.textContent = paused ? "Play motion" : "Pause motion";
       document.documentElement.classList.toggle("still", paused);
       space.pause(paused);
+      if (scroll) scroll.options.smoothWheel = !paused;
       player.pause(paused);
     };
   }
@@ -417,12 +432,35 @@ arion forget ana --yes > receipt.json  # cannot be undone`,
     $("#snippet code").replaceChildren(...parts.map((t, n) => (n % 2 ? el("em", { textContent: t }) : t)));
   })(0);
 
-  // The setup prompt can be read before it is copied.
+  // The setup prompt: copy it, or open it in a chat.
   {
-    const more = $(".more"), open = (yes) => more.setAttribute("aria-expanded", yes);
+    const text = $("#prompt").textContent.trim(), more = $(".more"), command = $(".command"), status = $("#copied");
+    const open = (yes) => more.setAttribute("aria-expanded", yes);
+    $$("[data-ask]").forEach((a) => (a.href = a.dataset.ask + encodeURIComponent(text)));
     more.onclick = () => open(more.getAttribute("aria-expanded") !== "true");
     document.addEventListener("pointerdown", (e) => e.target.closest(".setup") || open(false));
-    document.addEventListener("keydown", (e) => e.key === "Escape" && open(false));
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape" || more.getAttribute("aria-expanded") !== "true") return;
+      open(false);
+      more.focus();
+    });
+    $(".menu-box").onclick = (e) => e.target.closest("a") && open(false);
+    let back = 0;
+    command.onclick = async () => {
+      clearTimeout(back);
+      let done = true;
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch {
+        done = false;
+      }
+      command.classList.toggle("done", done);
+      status.textContent = done ? "Prompt copied" : "The browser did not allow copying";
+      back = setTimeout(() => {
+        command.classList.remove("done");
+        status.textContent = "";
+      }, 2000);
+    };
   }
 
   $$("[data-copy]").forEach((b) => {

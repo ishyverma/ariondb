@@ -13,3 +13,5 @@ The answers in the demos come from ArionDB itself. To make them again after chan
 `space.js` draws the graph at the top. `main.js` runs everything else. All motion can be paused on the page, and it stays still for visitors who ask their system for less motion.
 
 Fonts, all under the SIL Open Font License: Instrument Sans ([licence](fonts/OFL.txt)), Geist Pixel and Geist Mono ([licence](fonts/OFL-Geist.txt)).
+
+Scrolling: [Lenis](https://github.com/darkroomengineering/lenis), MIT licence, in `vendor/`.
