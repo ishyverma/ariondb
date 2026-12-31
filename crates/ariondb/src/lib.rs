@@ -21,6 +21,7 @@ pub mod api;
 mod audit;
 mod crypto;
 mod db;
+mod document;
 mod embed;
 mod engine;
 mod error;
