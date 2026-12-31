@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ArionDB: memory for AI agents, inside your app</title>
+<meta name="description" content="An embedded, encrypted memory database for AI agents. No server and no account. Use it from Python, TypeScript, Go and Rust.">
+<meta name="theme-color" content="#05151f">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <a class="brand" href="#" aria-label="ArionDB home">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3 30 10 16 17 2 10Z"/><path d="m2 16 14 7 14-7v3.5L16 26.5 2 19.5Z" opacity=".6"/></svg>
+    ArionDB
+  </a>
+  <nav aria-label="Main">
+    <a class="wide" href="#ask">How it works</a>
+    <a class="wide" href="#code">Code</a>
+    <a class="wide" href="#speed">Speed</a>
+    <a href="https://github.com/ishyverma/ariondb/tree/main/docs">Docs</a>
+    <a href="https://github.com/ishyverma/ariondb">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+<section class="hero wrap">
+  <div class="pitch">
+    <h1>Memory for AI agents, inside your app</h1>
+    <p>ArionDB keeps what your agent learns about each user and finds it when it matters. There is no server and no account, just an encrypted folder you own.</p>
+    <div class="actions">
+      <a class="button" href="#start">Get started</a>
+      <a class="button quiet" href="https://github.com/ishyverma/ariondb">View on GitHub</a>
+    </div>
+  </div>
+  <div class="recall" id="stack">
+    <div class="figure">
+      <svg viewBox="0 0 340 400" role="img" aria-label="A stack of five memories, one for each day from Monday to Friday"></svg>
+      <ol class="labels"></ol>
+    </div>
+    <fieldset class="days"><legend>What did the agent know on</legend><div class="choices"></div></fieldset>
+    <p class="sr" aria-live="polite"></p>
+  </div>
+</section>
+
+<section class="wrap ask" id="ask">
+  <h2>Ask once. It searches three ways.</h2>
+  <p class="lead">ArionDB looks for the same meaning, the same words and connected facts, then merges them into one list. Every result says why it is there.</p>
+  <div class="split">
+    <div class="tabs" role="tablist" aria-label="Example questions" aria-orientation="vertical"></div>
+    <div class="answer" role="tabpanel" id="answer" tabindex="0" aria-live="polite"></div>
+  </div>
+  <p class="note">Real answers from example data, searching <code>company_docs</code> and <code>maya</code> together. Search by meaning needs an embedding model, which these examples do not use.</p>
+</section>
+
+<section class="light" id="people">
+  <div class="wrap who">
+    <div>
+      <h2>Everyone gets their own answer</h2>
+      <p class="lead">Each memory lists who may read it. A question that does not say who is asking is refused.</p>
+      <fieldset class="switch"><legend>Ask as</legend><div class="choices"></div></fieldset>
+    </div>
+    <div class="desk" aria-live="polite"></div>
+  </div>
+</section>
+
+<section class="blue" id="forget">
+  <div class="wrap forget">
+    <div>
+      <h2>Forgetting you can check</h2>
+      <p class="lead">Each user has their own encryption key. Forget the user and the key is destroyed, so every stored copy becomes noise. You keep a receipt.</p>
+      <button class="button dark" type="button" id="forget-button">Forget this customer</button>
+      <p class="fine">Copies made earlier, such as backups, still hold the old key. <a href="https://github.com/ishyverma/ariondb/blob/main/docs/SECURITY.md">Read what a receipt proves</a></p>
+    </div>
+    <div class="vault">
+      <h3>user_4821</h3>
+      <ul class="facts"></ul>
+      <dl class="receipt" hidden></dl>
+      <p class="sr" aria-live="polite" id="forget-status"></p>
+    </div>
+  </div>
+</section>
+
+<section class="wrap inside" id="inside">
+  <h2>It runs where your code runs</h2>
+  <p class="lead">Like SQLite, ArionDB is a library. Your agent calls it directly, and the data stays in one folder.</p>
+  <div class="process">
+    <p class="cap">Your app</p>
+    <div class="row">
+      <div class="box">Your agent<span>Python, TypeScript, Go or Rust</span></div>
+      <div class="wire" aria-hidden="true"><span>remember</span><span>recall</span></div>
+      <div class="box solid">ArionDB<span>permissions, time, search, encryption</span></div>
+    </div>
+  </div>
+  <div class="folder">
+    <p class="cap"><code>memory.arion</code> on your disk</p>
+    <ul>
+      <li><code>KEYS</code>One key per user, locked with your passphrase</li>
+      <li><code>*.wal</code>Every write, saved before it counts as done</li>
+      <li><code>*.sst</code>Encrypted memories, sorted for fast lookup</li>
+      <li><code>AUDIT</code>Who read what, in a log that shows tampering</li>
+    </ul>
+  </div>
+</section>
+
+<section class="wrap code" id="code">
+  <div>
+    <h2>Five calls cover most of it</h2>
+    <p class="lead">Add a document, remember a fact, ask, correct, forget. It also reads PDF, Word, Markdown and CSV files.</p>
+  </div>
+  <div class="editor">
+    <div class="langs" role="tablist" aria-label="Language"></div>
+    <button class="copy" type="button" data-copy="#snippet">Copy</button>
+    <pre id="snippet" role="tabpanel" tabindex="0"><code></code></pre>
+  </div>
+</section>
+
+<section class="light" id="speed">
+  <div class="wrap pace">
+    <h2>A full recall takes a quarter of a millisecond</h2>
+    <p class="lead">Typical times over 20,000 memories on an Apple M3 with 8 GB, with encryption and the audit log on.</p>
+    <dl class="bars">
+      <div style="--v:.015"><dt>Follow relationships, 2 steps</dt><dd>0.015 ms</dd></div>
+      <div style="--v:.24"><dt>Recall: meaning, words and relationships</dt><dd>0.24 ms</dd></div>
+      <div style="--v:3.1"><dt>Save one memory, flushed to disk</dt><dd>3.1 ms</dd></div>
+    </dl>
+    <p class="note">Median times on made-up data. They leave out the time an embedding model needs. <a href="https://github.com/ishyverma/ariondb/blob/main/benchmarks/README.md">See how it was measured</a></p>
+  </div>
+</section>
+
+<section class="wrap fit" id="fit">
+  <h2>Is it right for you?</h2>
+  <div class="columns">
+    <div>
+      <h3>Choose ArionDB when</h3>
+      <ul>
+        <li>Memory must stay on the machine or work offline</li>
+        <li>You need to know what the agent believed on a past date</li>
+        <li>Users can ask to be forgotten</li>
+        <li>You would rather add a library than run a service</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Choose something else when</h3>
+      <ul>
+        <li>Several servers must write to the same database</li>
+        <li>One user’s memories do not fit in RAM</li>
+        <li>You need ready-made links to Slack, Gmail or Jira</li>
+        <li>You need software proven in production: ArionDB is experimental</li>
+      </ul>
+      <p><a href="https://github.com/ishyverma/ariondb/blob/main/docs/HYDRADB.md">Compare it with HydraDB</a>, a hosted service that covers most of these.</p>
+    </div>
+  </div>
+</section>
+
+<section class="wrap start" id="start">
+  <h2>Try it on your machine</h2>
+  <div class="steps">
+    <p class="lead">Packages are not published yet, so you build it once. You need Rust 1.89+, uv, Node 20+ and Go 1.22+.</p>
+    <div class="editor">
+      <button class="copy" type="button" data-copy="#install">Copy</button>
+      <pre id="install" tabindex="0"><code>git clone https://github.com/ishyverma/ariondb
+cd ariondb
+scripts/test-bindings.sh
+bindings/python/.venv/bin/python examples/quickstart.py</code></pre>
+    </div>
+    <p><a class="button" href="https://github.com/ishyverma/ariondb/blob/main/docs/QUICKSTART.md">Read the quickstart</a></p>
+  </div>
+</section>
+</main>
+
+<footer class="wrap">
+  <p>ArionDB is open source under the MIT licence.</p>
+  <p>Inspired by <a href="https://hydradb.com">HydraDB</a>, with thanks. Not affiliated with or endorsed by HydraDB.</p>
+</footer>
+<script src="data.js"></script>
+<script src="main.js"></script>
+</body>
+</html>
