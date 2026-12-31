@@ -80,6 +80,10 @@ impl Handle {
                 a.done()?;
                 out(db.remember_many(&s, items)?)
             }
+            "add_document" => {
+                let s: String = a.take("scope")?;
+                out(db.add_document(&s, a.rest()?)?)
+            }
             "link" => {
                 let s: String = a.take("scope")?;
                 out(db.link(&s, a.rest()?)?)
