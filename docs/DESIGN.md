@@ -97,6 +97,7 @@ Every binding calls the same function: an operation name plus JSON-like argument
 | Late results or deadlock across scopes | Opposite orders, writers and forgetting at once |
 | Forgotten data returned by a slow `think` | A scope is forgotten and its name reused while the model works |
 | A model that answers nonsense | Unknown ids, bad links, code blocks, no JSON |
+| Any rule above failing in combination | Random operations compared with a simple model, and eight threads doing everything at once |
 | Approximate search too approximate | Compared with exact search, with and without filters |
 
 ## 9. Decisions worth questioning

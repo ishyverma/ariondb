@@ -257,7 +257,7 @@ impl Index {
         let ids = &self.principals.ids;
         let who = v.principals.iter().map(|p| p.as_str()).chain(["*"]).filter_map(|p| ids.get(p).copied()).collect();
         let as_of = v.as_of.unwrap_or(now);
-        Ok(Eye { who, as_of, valid_at: v.valid_at.unwrap_or(as_of), tags: vec![], only: None })
+        Ok(Eye { who, as_of, valid_at: v.valid_at.unwrap_or(as_of).min(FOREVER - 1), tags: vec![], only: None })
     }
     /// Limits what is seen to memories that match the filters of a query.
     pub fn narrow(&self, eye: &mut Eye, q: &Query) {

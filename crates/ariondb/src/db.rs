@@ -8,7 +8,7 @@ use crate::files;
 use crate::index::*;
 use crate::server::{Client, ModelServer};
 use crate::types::*;
-use parking_lot::{Mutex, RwLock};
+use parking_lot::{ArcMutexGuard, Mutex, RawMutex, RwLock};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -56,7 +56,7 @@ impl Default for Options {
 
 struct Scope {
     /// Serialises writers. Holds the next id for memories and links.
-    writer: Mutex<Writer>,
+    writer: Arc<Mutex<Writer>>,
     /// Readers share it; writers take it only to publish a finished write.
     index: RwLock<Index>,
 }
@@ -188,12 +188,17 @@ impl Db {
 
     fn scope(&self, name: &str, create: bool) -> Result<Arc<Scope>> {
         check_name("scope", name)?;
-        let slot = {
-            let mut all = self.scopes.lock();
-            match all.get(name) {
-                Some(s) => s.clone(),
-                None if !create && !self.keyring.lock().contents.scopes.contains_key(name) => return Err(Error::ScopeNotFound),
-                None => all.entry(name.to_string()).or_default().clone(),
+        // `scopes` and `keyring` are never held together here: `destroy` holds the keyring
+        // when it needs `scopes`, so the opposite order would freeze both.
+        let open = self.scopes.lock().get(name).cloned();
+        let slot = match open {
+            Some(s) => s,
+            None => {
+                let known = self.keyring.lock().contents.scopes.contains_key(name);
+                if !create && !known {
+                    return Err(Error::ScopeNotFound);
+                }
+                self.scopes.lock().entry(name.to_string()).or_default().clone()
             }
         };
         let mut slot = slot.0.lock();
@@ -220,9 +225,23 @@ impl Db {
             }
         };
         let (index, writer) = self.load(key)?;
-        let s = Arc::new(Scope { writer: Mutex::new(writer), index: RwLock::new(index) });
+        let s = Arc::new(Scope { writer: Arc::new(Mutex::new(writer)), index: RwLock::new(index) });
         *slot = Some(s.clone());
         Ok(s)
+    }
+
+    /// Opens a scope for writing. If it was forgotten while we waited for our turn, tries
+    /// again, which finds or creates the scope that now has the name.
+    fn writable(&self, name: &str, create: bool) -> Result<(Arc<Scope>, ArcMutexGuard<RawMutex, Writer>)> {
+        loop {
+            let s = self.scope(name, create)?;
+            let w = s.writer.lock_arc();
+            if s.index.read().key.is_some() {
+                return Ok((s, w));
+            }
+            drop(w);
+            std::thread::yield_now(); // `destroy` is about to drop the old scope from the list
+        }
     }
 
     /// Rebuilds a scope's in-memory index by decrypting its records once.
@@ -426,8 +445,7 @@ impl Db {
                 r.vector = Some(unit(&v)?);
             }
         }
-        let s = self.scope(scope, true)?;
-        let mut w = s.writer.lock();
+        let (s, mut w) = self.writable(scope, true)?;
         // Taken again under the lock so that times never run backwards within a scope.
         let now = self.now();
         let mut batch = Batch::default();
@@ -500,8 +518,7 @@ impl Db {
         }
         l.readers.iter().try_for_each(|r| check_name("reader", r))?;
         check_span(l.valid_from.unwrap_or_else(|| self.now()), l.valid_to)?;
-        let s = self.scope(scope, l.source_memory.is_none())?;
-        let mut w = s.writer.lock();
+        let (s, mut w) = self.writable(scope, l.source_memory.is_none())?;
         let (now, id) = (self.now(), w.next_id);
         let mut batch = Batch::default();
         let (record, closed) = {
@@ -558,8 +575,7 @@ impl Db {
     }
 
     fn end_all(&self, scope: &str, at: Option<Millis>, op: &str, pick: impl FnOnce(&Index) -> Result<Vec<u64>>) -> Result<usize> {
-        let s = self.scope(scope, false)?;
-        let _w = s.writer.lock();
+        let (s, _w) = self.writable(scope, false)?;
         let now = self.now();
         let c = Closure { closed_at: now, valid_to: at.unwrap_or(now), by: None };
         let mut batch = Batch::default();
@@ -780,8 +796,7 @@ impl Db {
     /// Destroys a scope's encryption key. All its memories, links, vectors and index
     /// data become unreadable, including in old files that still hold the ciphertext.
     pub fn forget_scope(&self, scope: &str) -> Result<Receipt> {
-        let s = self.scope(scope, false)?;
-        let _w = s.writer.lock();
+        let (s, _w) = self.writable(scope, false)?;
         let mut ix = s.index.write();
         let old = ix.key()?.id;
         let change = |c: &mut Contents| {
@@ -800,8 +815,7 @@ impl Db {
     /// proportional to the size of the scope.
     pub fn forget_memory(&self, scope: &str, id: u64) -> Result<Receipt> {
         const PART: usize = 4 << 20;
-        let s = self.scope(scope, false)?;
-        let mut w = s.writer.lock();
+        let (s, mut w) = self.writable(scope, false)?;
         let old = s.index.read().key()?.clone();
         if s.index.read().memory_span(id).is_none() {
             return Err(Error::NotFound(format!("memory {id}")));

@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "Embedded context database for AI agents, with time travel and provable forgetting",
   "license": "MIT",
+  "repository": "github:ishyverma/ariondb",
   "type": "module",
   "main": "index.js",
   "types": "index.d.ts",
