@@ -6,7 +6,7 @@ import (
 	"log"
 	"os"
 
-	"github.com/ariondb/ariondb/bindings/go"
+	"github.com/ishyverma/ariondb/bindings/go"
 )
 
 func main() {
