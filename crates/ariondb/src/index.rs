@@ -13,7 +13,7 @@ const FOREVER: Millis = i64::MAX;
 const MAX_FANOUT: usize = 64;
 const MAX_ENTITIES: usize = 512;
 const NONE: u32 = u32::MAX;
-const RRF: f32 = 60.0;
+pub(crate) const RRF: f32 = 60.0;
 
 /// Metadata that marks a memory as a passage of a document.
 pub(crate) const DOCUMENT: &str = "document";
@@ -79,6 +79,8 @@ struct Doc {
     span: Span,
     readers: Box<[u32]>,
     entities: Box<[u32]>,
+    /// Metadata, each "name = value" as one number.
+    tags: Box<[u32]>,
     replaces: Option<u64>,
 }
 struct Edge {
@@ -107,11 +109,18 @@ pub(crate) fn entity_key(name: &str) -> String {
     tokens(name).collect::<Vec<_>>().join(" ")
 }
 
+fn tag(name: &str, value: &str) -> String {
+    format!("{}:{name}{value}", name.len()) // the length keeps "a"+"bc" and "ab"+"c" apart
+}
+
 /// A resolved `View`: names turned into numbers, defaults filled in.
 pub(crate) struct Eye {
     who: HashSet<u32>,
     as_of: Millis,
     valid_at: Millis,
+    /// Set by `narrow`: one of each set is needed, and the document must be in `only`.
+    tags: Vec<HashSet<u32>>,
+    only: Option<HashSet<u32>>,
 }
 
 pub(crate) struct Found {
@@ -132,6 +141,9 @@ pub(crate) struct Index {
     principals: Names,
     entities: Names,
     relations: Names,
+    tags: Names,
+    /// Links by the memory that proves them.
+    proved: HashMap<u64, Vec<u64>>,
     /// Passages of each document, old versions included.
     documents: HashMap<String, Vec<u64>>,
     pub text: TextIndex,
@@ -163,7 +175,8 @@ impl Index {
             self.doc_of_vec.push(doc);
         }
         let span = Span { recorded_at: r.recorded_at, valid_from: r.valid_from, valid_to: r.valid_to.unwrap_or(FOREVER), closure: None };
-        self.docs.push(Doc { id, span, readers, entities, replaces: r.replaces });
+        let tags = r.metadata.iter().map(|(k, v)| self.tags.intern(tag(k, v), "")).collect();
+        self.docs.push(Doc { id, span, readers, entities, tags, replaces: r.replaces });
         self.slot.insert(id, doc);
         if let Some(name) = r.metadata.get(DOCUMENT) {
             self.documents.entry(name.clone()).or_default().push(id);
@@ -178,6 +191,9 @@ impl Index {
         let relation = self.relations.intern(r.relation.clone(), &r.relation);
         let span = Span { recorded_at: r.recorded_at, valid_from: r.valid_from, valid_to: r.valid_to.unwrap_or(FOREVER), closure: None };
         self.edges.push(Edge { id, from, to, relation, span, readers });
+        if let Some(m) = r.source_memory {
+            self.proved.entry(m).or_default().push(id);
+        }
         self.edge_slot.insert(id, slot);
         self.out.add(from, slot);
         self.into.add(to, slot);
@@ -203,6 +219,20 @@ impl Index {
         let d = &self.docs[*self.slot.get(&id)? as usize];
         Some(d.readers.iter().map(|r| self.principals.names[*r as usize].clone()).collect())
     }
+    /// Open links that this memory proves.
+    pub fn proved_by(&self, memory: u64) -> Vec<u64> {
+        let all = self.proved.get(&memory).into_iter().flatten().copied();
+        all.filter(|id| self.link_span(*id).is_some_and(|s| s.closure.is_none())).collect()
+    }
+    /// Documents with at least one passage the caller sees, by name.
+    pub fn documents(&self, eye: &Eye) -> Vec<Document> {
+        let mut out: Vec<_> = self.documents.iter().map(|(name, all)| Document {
+            name: name.clone(),
+            passages: all.iter().copied().filter(|id| self.sees_memory(eye, *id)).collect(),
+        }).filter(|d| !d.passages.is_empty()).collect();
+        out.sort_by(|a, b| a.name.cmp(&b.name));
+        out
+    }
     /// Current passages of a document.
     pub fn open_passages(&self, name: &str) -> Vec<u64> {
         let all = self.documents.get(name).into_iter().flatten().copied();
@@ -227,7 +257,18 @@ impl Index {
         let ids = &self.principals.ids;
         let who = v.principals.iter().map(|p| p.as_str()).chain(["*"]).filter_map(|p| ids.get(p).copied()).collect();
         let as_of = v.as_of.unwrap_or(now);
-        Ok(Eye { who, as_of, valid_at: v.valid_at.unwrap_or(as_of) })
+        Ok(Eye { who, as_of, valid_at: v.valid_at.unwrap_or(as_of), tags: vec![], only: None })
+    }
+    /// Limits what is seen to memories that match the filters of a query.
+    pub fn narrow(&self, eye: &mut Eye, q: &Query) {
+        eye.tags = q.filter.iter().map(|(name, allowed)| {
+            let values = match allowed {
+                Allowed::One(v) => std::slice::from_ref(v),
+                Allowed::Any(v) => v,
+            };
+            values.iter().filter_map(|v| self.tags.ids.get(&tag(name, v)).copied()).collect()
+        }).collect();
+        eye.only = q.all_words.then(|| self.text.with_all(&q.text));
     }
     fn sees(&self, eye: &Eye, readers: &[u32], span: &Span) -> bool {
         span.visible(eye.as_of, eye.valid_at) && readers.iter().any(|r| eye.who.contains(r))
@@ -245,6 +286,8 @@ impl Index {
     fn sees_doc(&self, eye: &Eye, doc: u32) -> bool {
         let d = &self.docs[doc as usize];
         self.sees(eye, &d.readers, &d.span)
+            && eye.tags.iter().all(|any| d.tags.iter().any(|t| any.contains(t)))
+            && eye.only.as_ref().is_none_or(|o| o.contains(&doc))
     }
 
     /// Every version of a memory, oldest first.
@@ -353,19 +396,24 @@ impl Index {
             let hits = self.vectors.search(v, wide, q.ef, &|i| self.sees_doc(eye, self.doc_of_vec[i as usize]));
             for (r, h) in hits.iter().enumerate() {
                 let f = found.entry(self.doc_of_vec[h.id as usize]).or_default();
-                f.0 += 1.0 / (RRF + r as f32 + 1.0);
+                f.0 += 2.0 * q.alpha / (RRF + r as f32 + 1.0);
                 f.1.vector_rank = Some(r + 1);
                 f.1.similarity = Some(h.sim);
             }
         }
         for (r, h) in self.text.search(&q.text, wide, &|d| self.sees_doc(eye, d)).iter().enumerate() {
             let f = found.entry(h.id).or_default();
-            f.0 += 1.0 / (RRF + r as f32 + 1.0);
+            f.0 += 2.0 * (1.0 - q.alpha) / (RRF + r as f32 + 1.0);
             f.1.keyword_rank = Some(r + 1);
             f.1.bm25 = Some(h.sim);
         }
         if q.hops > 0 {
             self.expand(eye, q, &mut found, wide);
+        }
+        if q.recency_bias > 0.0 {
+            for (d, f) in &mut found {
+                f.0 *= freshness(q.recency_bias, self.docs[*d as usize].span.valid_from, eye.valid_at);
+            }
         }
         let mut out: Vec<_> =
             found.into_iter().map(|(d, (score, why))| Found { id: self.docs[d as usize].id, score, why }).collect();
@@ -404,19 +452,31 @@ impl Index {
     }
 }
 
+/// What a fact's score is multiplied by. The part given to age halves every 30 days, so
+/// with a bias of 0.4 a very old fact keeps 60% of its score.
+fn freshness(bias: f32, valid_from: Millis, now: Millis) -> f32 {
+    const HALF_LIFE: f64 = 30.0 * 24.0 * 3_600_000.0;
+    let age = now.saturating_sub(valid_from).max(0) as f64;
+    1.0 - bias * (1.0 - 0.5f64.powf(age / HALF_LIFE) as f32)
+}
+
 /// Merges results of several scopes. Their scores only compare places within one scope,
 /// so everything is ranked again by the values that mean the same everywhere.
-pub(crate) fn merge(mut all: Vec<Recalled>, k: usize) -> Vec<Recalled> {
+pub(crate) fn merge(mut all: Vec<Recalled>, q: &Query, now: Millis) -> Vec<Recalled> {
     all.iter_mut().for_each(|r| r.score = 0.0);
-    rerank(&mut all, 1.0, |w| w.similarity, |w| &mut w.vector_rank);
-    rerank(&mut all, 1.0, |w| w.bm25, |w| &mut w.keyword_rank);
-    rerank(&mut all, 0.5, |w| w.graph_rank.map(|r| -(r as f32)), |w| &mut w.graph_rank);
+    rerank(&mut all, 2.0 * q.alpha, |r| r.why.similarity.map(f64::from), |w, p| w.vector_rank = Some(p));
+    rerank(&mut all, 2.0 * (1.0 - q.alpha), |r| r.why.bm25.map(f64::from), |w, p| w.keyword_rank = Some(p));
+    rerank(&mut all, 0.5, |r| r.why.graph_rank.map(|r| -(r as f64)), |w, p| w.graph_rank = Some(p));
+    if q.recency_bias > 0.0 {
+        let now = q.valid_at.or(q.as_of).unwrap_or(now);
+        all.iter_mut().for_each(|r| r.score *= freshness(q.recency_bias, r.memory.valid_from, now));
+    }
     all.sort_by(|a, b| b.score.total_cmp(&a.score)); // stable: ties keep the order of the scopes
-    all.truncate(k);
+    all.truncate(q.k);
     all
 }
-fn rerank(all: &mut [Recalled], weight: f32, value: fn(&Why) -> Option<f32>, rank: fn(&mut Why) -> &mut Option<usize>) {
-    let mut order: Vec<_> = all.iter().enumerate().filter_map(|(i, r)| Some((value(&r.why)?, i))).collect();
+fn rerank(all: &mut [Recalled], weight: f32, value: fn(&Recalled) -> Option<f64>, note: fn(&mut Why, usize)) {
+    let mut order: Vec<_> = all.iter().enumerate().filter_map(|(i, r)| Some((value(r)?, i))).collect();
     order.sort_by(|a, b| b.0.total_cmp(&a.0));
     let mut place = 0;
     for (n, (v, i)) in order.iter().enumerate() {
@@ -424,7 +484,7 @@ fn rerank(all: &mut [Recalled], weight: f32, value: fn(&Why) -> Option<f32>, ran
             place = n + 1; // equal values share a place
         }
         all[*i].score += weight / (RRF + place as f32);
-        *rank(&mut all[*i].why) = Some(place);
+        note(&mut all[*i].why, place);
     }
 }
 

@@ -14,14 +14,15 @@ The ideas you need to use ArionDB well. For how it works inside, read [Design](D
 
 This is a way to organise your data, not a setting. Both are found with `recall`.
 
-**Facts:** store one per `remember`. Short facts are found more precisely and can be corrected one at a time. ArionDB does not extract facts from conversations; ask your model to list them.
+**Facts:** store one per `remember`. Short facts are found more precisely and can be corrected one at a time. A language model can also [find them in a conversation](#8-help-from-a-language-model).
 
 **Documents:** `add_document` splits text into passages of up to `passage_chars` characters (default 1000), at paragraphs and sentences where possible.
 
 - Names ending in `.md` are also split at headings, and each passage starts with its headings, such as `Refunds > Annual plans`.
 - Adding the same name again replaces the whole document in one step. The old version stays in history.
 - Each passage has `document` and `part` in its metadata.
-- PDF and Word files must be turned into text first.
+- `add_file` reads text, Markdown, PDF, DOCX, CSV and TSV files. Each row of a table becomes `column: value; column: value`. Scanned PDFs have no text to read.
+- `documents` lists what a scope holds. `end_document` removes a document from results but keeps its history; to destroy it, forget its passages or the scope.
 
 ## 2. Scopes
 
@@ -62,13 +63,19 @@ Each hit has a `score`, the `memory`, and `why`: its rank in each search and its
 - `k`: how many results. Default 10.
 - `hops`: how far to walk the graph. Default 1; 0 turns it off.
 - `ef`: vector search effort. Higher is more accurate and slower. Default 64.
+- `filter`: only memories with this metadata, such as `{"kind": "policy", "team": ["sales", "support"]}`. All names must match; for a list, any of its values will do.
+- `all_words`: only memories that contain every word of the question. Good for codes and names.
+- `alpha`: 1.0 counts only meaning, 0.0 only words. Default 0.5.
+- `recency_bias`: 0.0 to 1.0. The part of the score given to age halves every 30 days, so with 0.4 a very old fact keeps 60% of its score. Default 0.
+
+`db.prompt(question, hits)` writes the question and the results as one numbered prompt for your model.
 
 ### Search by meaning
 
 Pass `embedder={"url": ..., "model": ..., "key": ...}` to `open`. ArionDB then asks that server for a vector for every memory and question that comes without one. Any server with an OpenAI-style `/embeddings` address works.
 
 - Texts and questions are sent to the server. Use a local one if they must not leave the machine.
-- If the server cannot be reached, the call fails with `embedding` and nothing is stored.
+- If the server cannot be reached, the call fails with `model` and nothing is stored.
 - Keep the same model for the life of a scope. Vectors from different models do not compare, and ArionDB notices only when their lengths differ.
 - Memories stored before you set an embedder keep having no vector.
 
@@ -79,7 +86,9 @@ db.link("user_123", "Ana", "reports_to", "Bo", exclusive=True)
 db.neighbors("user_123", "Ana", principals=["user_123"], hops=2)
 ```
 
-`exclusive` ends the previous link of the same kind, because a person has one manager at a time. You state the links; ArionDB does not guess them from text.
+`exclusive` ends the previous link of the same kind, because a person has one manager at a time. You state the links; A language model can also find them for you.
+
+A link with a `source_memory` ends when that memory is replaced or ended.
 
 ## 5. Who is asking
 
@@ -109,6 +118,31 @@ Correcting keeps history. Forgetting destroys it.
 - `forget_memory(scope, id)` does the same for one memory. It re-encrypts the rest of the scope, so it is slower.
 
 Both return a receipt. Backups made earlier are not affected: read [Security](SECURITY.md) before you promise deletion to anyone.
+
+## 8. Help from a language model
+
+```python
+db = ariondb.open("./shop.arion", "a long passphrase",
+                  llm={"url": "http://localhost:11434/v1", "model": "your-model"})
+```
+
+Any server with an OpenAI-style `/chat/completions` address works. Three things then become possible:
+
+| Use | What happens | Requests to the model |
+|---|---|---|
+| `remember_chat(scope, turns)` | Finds the facts in a conversation, with their entities and links. A fact that corrects a known one replaces it. | 1 |
+| `add_document(..., extract=True)` | Finds the entities and links in each passage | 1 per passage |
+| `recall(..., think=True)` | Rewords the question up to 3 ways, then puts the best results first | 2 |
+
+```python
+db.remember_chat("user_123", [("We moved to the annual plan.", "Noted.")], user_name="Ana")
+```
+
+- Models that think before they answer can take minutes. Add `"reasoning_effort": "none"` to `llm` to turn that off. Leave it out for models that do not know the setting.
+- Models make mistakes. ArionDB checks that ids and names are valid, not that a fact is true. Everything learned can be seen, corrected and forgotten like any other memory.
+- A conversation can only replace facts that its `readers` may see.
+- Conversations, passages and results are sent to that server.
+- `think` takes as long as the model does. Without it, no recall calls a language model.
 
 ## Common mistakes
 

@@ -1,32 +1,10 @@
 # ArionDB
 
-**Memory for AI agents, inside your own app.** ArionDB stores what your agent knows and what it has learned about each user, then finds the right context when the agent needs it.
+**Memory for AI agents, inside your own app.**
 
-It is a library, not a service: no server, no account, and your data stays in a folder you own. Use it from Python, TypeScript, Go and Rust.
+ArionDB stores what your agent knows and what it learns about each user, then finds the right facts when the agent needs them. It is a library, like SQLite: no server, no account, and your data stays in an encrypted folder you own. Use it from Python, TypeScript, Go and Rust.
 
-> **Status: experimental.** Well tested for its age, but with no outside security review and no production use.
-
-## What ArionDB is
-
-ArionDB is a context layer for AI applications. You give it two kinds of context:
-
-- **Knowledge:** policies, product facts and notes that many people may read.
-- **Memories:** preferences, decisions and past events that belong to one user.
-
-Both are stored the same way. Each lives in a **scope**, such as `company_docs` or `user_123`, and you choose who may read it. Your agent asks a question in plain words, and ArionDB returns the matching facts with the reason each one was found.
-
-## The problem
-
-A language model forgets everything when a conversation ends. The usual fix is a vector database, which finds text that *looks similar* to the question. An agent needs more than that:
-
-| The agent must know | Similar text alone fails because |
-|---|---|
-| What is true **now** | "Ana works at Acme" and "Ana works at Globex" look equally good |
-| How things are **connected** | The answer may be about Ana's manager, who the question never names |
-| Who is **asking** | One customer's history must not appear in another's answer |
-| What must be **gone** | Old copies can stay on disk after a delete |
-
-Teams often solve this with a vector database, a graph database, a permissions table and code to keep them in step. ArionDB puts those parts in one library.
+> **Experimental.** Well tested for its age, but with no outside security review and no production use.
 
 ## See it work
 
@@ -56,125 +34,69 @@ Refund policy
 Refunds are available within 30 days. Annual plans are refunded pro rata.
 ```
 
-Pass those lines to any model as context. Later, the facts change and the customer leaves:
+Give those lines to any model as context. When things change:
 
 ```python
+    # Correct a fact. The old one stays in history.
     db.remember("user_123", "The customer's refund was approved.", entities=["Refunds"], replaces=told)
-    db.recall("user_123", "refund", principals=["user_123"])                  # approved
-    db.recall("user_123", "refund", principals=["user_123"], as_of=last_week)  # what we knew then
 
-    receipt = db.forget_scope("user_123")     # destroys this customer's key
-    db.verify_receipt(receipt, "user_123")    # True
+    # Ask what the agent knew at an earlier time.
+    db.recall("user_123", "refund", principals=["user_123"], as_of=last_week)
+
+    # Forget the customer, and keep the proof.
+    receipt = db.forget_scope("user_123")
 ```
 
-The [Quickstart](docs/QUICKSTART.md) runs this from start to finish.
+## Why not just a vector database?
 
-## What you get
+A vector database finds text that *looks similar*. An agent also needs to know:
 
-- **One question, three searches.** Meaning (vectors), words (BM25) and relationships (graph) are merged into one ranked list. Each result says why it is there.
-- **Shared and personal together.** One `recall` can search the company's knowledge and one user's memories.
-- **Documents and embeddings.** Text and Markdown are split into passages for you. Point ArionDB at an embedding server, such as Ollama or OpenAI, to search by meaning.
-- **Memory that stays current.** A correction replaces the old fact but keeps it in history, so you can ask what the agent believed on any date.
-- **Forgetting you can check.** Every scope has its own encryption key. Forgetting destroys the key and returns a receipt. [What that proves, and what it does not](docs/SECURITY.md).
-- **Closed by default.** Content is encrypted on disk, and a read that does not say who is asking is refused.
-- **A record of every access.** The audit log shows tampering and holds no memory content.
-- **Nothing to wait for.** A memory can be recalled as soon as `remember` returns.
+| | ArionDB |
+|---|---|
+| What is true **now**? | Corrections replace old facts, and you can still look back in time |
+| How are things **connected**? | Meaning, words and a graph are searched together, and each result says why it was found |
+| Who is **asking**? | Every read must name the caller, or it is refused |
+| Is it really **gone**? | Forgetting destroys the encryption key and returns a receipt ([what that proves](docs/SECURITY.md)) |
 
-## What you can build
-
-- Support agents that know the help center and each customer's history: [see the cookbook](docs/COOKBOOK.md)
-- Personal assistants that remember one person across sessions
-- Coding agents that keep a project's decisions and conventions
-- Desktop and on-premises tools whose memory must not leave the machine
-- Apps that must delete a user's data and show that they did
+It also reads **text, Markdown, PDF, Word and CSV** files, filters by metadata, and keeps a tamper-evident log of every access. If you name a **model server** such as Ollama or OpenAI, it can search by meaning, learn facts from conversations and reorder results.
 
 ## Get started
 
-Packages are not published yet, so build from this repository. You need Rust 1.89+, and `uv`, Node 20+ and Go 1.22+ for the bindings.
+Packages are not published yet, so build from this repository. You need Rust 1.89+, `uv`, Node 20+ and Go 1.22+.
 
 ```sh
-scripts/test-bindings.sh                                    # builds and tests Python, Node and Go
-bindings/python/.venv/bin/python examples/quickstart.py     # the example above, in full
+git clone https://github.com/ishyverma/ariondb && cd ariondb
+scripts/test-bindings.sh                                  # builds and tests Python, Node and Go
+bindings/python/.venv/bin/python examples/quickstart.py
 ```
 
-**Command line**
+## Examples
 
-```sh
-export ARION_KEY="a long passphrase"
-cargo run --release -p ariondb-cli -- remember ana "Ana prefers window seats" --about Ana
-cargo run --release -p ariondb-cli -- add docs README.md --reader "*"
-cargo run --release -p ariondb-cli -- recall ana "which seat?" --also docs
-```
+| Example | What it shows |
+|---|---|
+| [quickstart.py](examples/quickstart.py), [quickstart.mjs](examples/quickstart.mjs) | Store, ask, correct and forget |
+| [personal_assistant.py](examples/personal_assistant.py) | Memory across restarts, looking back in time, relationships |
+| [team_search.py](examples/team_search.py) | Searching files, where each person sees only what they may |
+| [support_agent.py](examples/support_agent.py) | One help center, and a separate history for each customer |
+| [with_a_model.py](examples/with_a_model.py) | Learning from a chat, building a graph, finding other words |
+| [cross_language.sh](examples/cross_language.sh) | Python writes, Go reads, TypeScript forgets |
 
-**Memory for any MCP client**
-
-```json
-{"mcpServers": {"memory": {
-  "command": "/path/to/ariondb/target/release/arion",
-  "args": ["--db", "/path/to/memory.arion", "mcp", "--scope", "ana"],
-  "env": {"ARION_KEY": "a long passphrase"}
-}}}
-```
-
-Scope and identity are fixed when the server starts. The model cannot change them, so a prompt injection cannot reach another user's memory.
+All but `with_a_model.py` run offline. `scripts/test-examples.sh` runs them all at once.
 
 ## Documentation
 
-| If you want to | Read |
-|---|---|
-| Run your first example | [Quickstart](docs/QUICKSTART.md) |
-| Understand scopes, recall, time and forgetting | [Concepts](docs/CONCEPTS.md) |
-| Build a complete agent | [Cookbook: support agent](docs/COOKBOOK.md) |
-| Compare it with HydraDB | [ArionDB and HydraDB](docs/HYDRADB.md) |
-| Know what is protected | [Security](docs/SECURITY.md) |
-| Learn how the database works inside | [Design](docs/DESIGN.md) |
-
-## Performance
-
-Apple M3, 8 GB. 20,000 memories, 384 dimensions, encryption and audit log on, synthetic clustered data. Run it yourself: `cargo run --release -p ariondb --example bench`.
-
-| Operation | p50 | p99 |
-|---|---|---|
-| Recall: vector + keyword + graph, 10 results | 0.24 ms | 0.42 ms |
-| Recall: vector only | 0.18 ms | 0.79 ms |
-| Neighbours, 2 hops | 0.015 ms | 0.023 ms |
-| Single write, flushed to the physical disk | 3.1 ms | 4.1 ms |
-
-Bulk insert runs at about 5,000 memories/s. The first query after opening takes about 130 ms because it loads the scope into memory.
-
-[benchmarks/](benchmarks/README.md) compares graph reads and writes with HydraDB's open engine, and explains why that is not a like-for-like race.
-
-## How it works
-
-```mermaid
-flowchart TD
-  API["Rust · Python · TypeScript · Go · CLI · MCP"] --> DB["Database layer<br/>permissions, time, audit"]
-  DB --> IX["In-memory index per scope<br/>HNSW · BM25 · CSR graph"]
-  DB --> ENC["Encrypt with the scope's key"]
-  ENC --> WAL["Write-ahead log"] --> MEM["Memtable"] --> SST["Sorted files, compaction"]
-  KEYS["Keyring<br/>one key per scope"] --> ENC
-```
-
-[docs/DESIGN.md](docs/DESIGN.md) walks through every part and the reasons behind it. [docs/SECURITY.md](docs/SECURITY.md) says exactly what is protected and what is not.
-
-## Limits
-
-- One process opens a database at a time. Threads are fine.
-- A scope's index, including its vectors, stays in RAM once used.
-- Fact extraction is up to you, and only text and Markdown can be split: no PDF or Word.
-- Without an embedding server or your own vectors, search matches words and relationships, not meaning.
-- `forget_memory` re-encrypts its whole scope, so it is slow for very large ones.
-- The keyring is rewritten when a scope is created. Fine for thousands of scopes, not for millions.
-- The audit log is read in full on open and never trimmed. Set `audit_reads=False` if you read a lot.
-- Links are inserted one at a time. Keyword search knows English plurals only and does not split Chinese or Japanese into words.
-- CI tests the Rust core on macOS, Linux and Windows, and the bindings on macOS and Linux. The bindings are untested on Windows.
+- [Quickstart](docs/QUICKSTART.md): your first database, step by step
+- [Concepts](docs/CONCEPTS.md): scopes, recall, time, forgetting and models
+- [Cookbook](docs/COOKBOOK.md): build a support agent
+- [Command line and MCP](docs/CLI.md): use it from a terminal or an AI app
+- [Security](docs/SECURITY.md) and [limits](docs/LIMITS.md): read these before you rely on it
+- [Design](docs/DESIGN.md): how the database works inside
+- [Speed](benchmarks/README.md): a full recall over 20,000 memories takes about 0.3 ms on an Apple M3
 
 ## Credits
 
-ArionDB owes a lot to [HydraDB](https://hydradb.com). Its [documentation](https://docs.hydradb.com/get-started/v2/introduction) shaped how this project explains agent memory: the split between knowledge and memories, the refund example, the order of the guides, and the idea of asking shared and personal context in one query. Thank you to the HydraDB team.
-
-The code and text here are written independently. ArionDB is not affiliated with or endorsed by HydraDB. [How the two compare](docs/HYDRADB.md).
+[HydraDB](https://hydradb.com) and its [documentation](https://docs.hydradb.com/get-started/v2/introduction) shaped how this project explains agent memory, and inspired several features. Thank you to the HydraDB team. The code and text here are written independently, and ArionDB is not affiliated with or endorsed by HydraDB. [How the two compare](docs/HYDRADB.md).
 
 ## Licence
 
-MIT
+[MIT](LICENSE)

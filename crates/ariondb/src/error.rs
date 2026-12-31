@@ -22,8 +22,8 @@ pub enum Error {
     PermissionRequired,
     #[error("invalid argument: {0}")]
     Invalid(String),
-    #[error("embedding server: {0}")]
-    Embedding(String),
+    #[error("model server: {0}")]
+    Model(String),
     #[error("database stopped accepting work after a storage failure: {0}")]
     Poisoned(String),
 }
@@ -41,7 +41,7 @@ impl Error {
             Error::NotFound(_) => "not_found",
             Error::PermissionRequired => "permission_required",
             Error::Invalid(_) => "invalid",
-            Error::Embedding(_) => "embedding",
+            Error::Model(_) => "model",
             Error::Poisoned(_) => "poisoned",
         }
     }

@@ -365,8 +365,9 @@ fn documents_are_replaced_as_a_whole() {
     assert_eq!(code(db.add_document("s", marked)), "invalid");
 }
 
-/// A tiny embedding server: money words point one way, everything else the other.
-fn embedding_server() -> (String, std::sync::mpsc::Receiver<serde_json::Value>) {
+type Answer = (&'static str, serde_json::Value);
+/// A tiny model server. `answer` gets the path, whether the key was right, and the request.
+fn model_server(answer: impl Fn(&str, bool, &serde_json::Value) -> Answer + Send + 'static) -> (String, std::sync::mpsc::Receiver<serde_json::Value>) {
     use std::io::{BufRead, BufReader, Read, Write};
     let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/v1/", l.local_addr().unwrap());
@@ -374,7 +375,8 @@ fn embedding_server() -> (String, std::sync::mpsc::Receiver<serde_json::Value>) 
     std::thread::spawn(move || {
         for c in l.incoming() {
             let mut c = BufReader::new(c.unwrap());
-            let (mut len, mut auth, mut line) = (0, false, String::new());
+            let (mut path, mut len, mut auth, mut line) = (String::new(), 0, false, String::new());
+            c.read_line(&mut path).unwrap();
             while c.read_line(&mut line).unwrap() > 2 {
                 let h = line.to_lowercase();
                 len = h.strip_prefix("content-length:").map_or(len, |v| v.trim().parse().unwrap());
@@ -384,16 +386,7 @@ fn embedding_server() -> (String, std::sync::mpsc::Receiver<serde_json::Value>) 
             let mut body = vec![0; len];
             c.read_exact(&mut body).unwrap();
             let req: serde_json::Value = serde_json::from_slice(&body).unwrap();
-            let vectors = req["input"].as_array().unwrap().iter().enumerate().map(|(i, t)| {
-                let money = ["refund", "money"].iter().any(|w| t.as_str().unwrap().contains(w));
-                serde_json::json!({"index": i, "embedding": if money { [1.0, 0.1] } else { [0.1, 1.0] }})
-            });
-            // Reversed on purpose: the index decides the order, not the position.
-            let (status, out) = match req["model"].as_str().unwrap() {
-                "good" if auth => ("200 OK", serde_json::json!({"data": vectors.rev().collect::<Vec<_>>()})),
-                "short" => ("200 OK", serde_json::json!({"data": []})),
-                _ => ("401 Unauthorized", serde_json::json!({"error": {"message": "bad key"}})),
-            };
+            let (status, out) = answer(path.split(' ').nth(1).unwrap(), auth, &req);
             let _ = tx.send(req);
             let out = out.to_string();
             write!(c.get_mut(), "HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{out}", out.len()).unwrap();
@@ -402,12 +395,41 @@ fn embedding_server() -> (String, std::sync::mpsc::Receiver<serde_json::Value>) 
     (url, rx)
 }
 
+/// Money words point one way, everything else the other.
+fn embedding_server() -> (String, std::sync::mpsc::Receiver<serde_json::Value>) {
+    model_server(|path, auth, req| {
+        assert_eq!(path, "/v1/embeddings");
+        let vectors = req["input"].as_array().unwrap().iter().enumerate().map(|(i, t)| {
+            let money = ["refund", "money"].iter().any(|w| t.as_str().unwrap().contains(w));
+            serde_json::json!({"index": i, "embedding": if money { [1.0, 0.1] } else { [0.1, 1.0] }})
+        });
+        // Reversed on purpose: the index decides the order, not the position.
+        match req["model"].as_str().unwrap() {
+            "good" if auth => ("200 OK", serde_json::json!({"data": vectors.rev().collect::<Vec<_>>()})),
+            "short" => ("200 OK", serde_json::json!({"data": []})),
+            _ => ("401 Unauthorized", serde_json::json!({"error": {"message": "bad key"}})),
+        }
+    })
+}
+
+/// A language model that answers every kind of question with a fixed text.
+fn with_llm(p: &Path, answer: impl Fn(&str, &str) -> String + Send + 'static) -> Db {
+    let (url, _) = model_server(move |path, _, req| {
+        assert_eq!((path, req["reasoning_effort"].as_str()), ("/v1/chat/completions", Some("none")));
+        let part = |i: usize| req["messages"][i]["content"].as_str().unwrap();
+        let text = answer(part(0), part(1));
+        ("200 OK", serde_json::json!({"choices": [{"message": {"content": text}}]}))
+    });
+    let llm = Some(ModelServer { url, model: "m".into(), reasoning_effort: Some("none".into()), ..Default::default() });
+    Db::open_with(p, "pw", Options { llm, ..fast() }).unwrap()
+}
+
 #[test]
 fn embedder_makes_vectors_for_memories_and_questions() {
     let (url, seen) = embedding_server();
     let d = tempfile::tempdir().unwrap();
     let with = |model: &str| {
-        let e = Embedder { url: url.clone(), model: model.into(), key: Some("sesame".into()) };
+        let e = ModelServer { url: url.clone(), model: model.into(), key: Some("sesame".into()), ..Default::default() };
         assert!(!format!("{e:?}").contains("sesame"));
         Db::open_with(d.path(), "pw", Options { embedder: Some(e), ..fast() })
     };
@@ -426,10 +448,197 @@ fn embedder_makes_vectors_for_memories_and_questions() {
     for (model, message) in [("bad", "401 Unauthorized: bad key"), ("short", "too few")] {
         let db = with(model).unwrap();
         let e = db.remember("new", NewMemory::new("text")).unwrap_err();
-        assert!(e.code() == "embedding" && e.to_string().contains(message), "{e}");
+        assert!(e.code() == "model" && e.to_string().contains(message), "{e}");
         assert_eq!(db.scopes(), ["s"], "a failed write leaves nothing behind");
     }
-    let bad = Options { embedder: Some(Embedder { url: "localhost".into(), model: "m".into(), key: None }), ..fast() };
+    let bad = Options { embedder: Some(ModelServer { url: "localhost".into(), model: "m".into(), ..Default::default() }), ..fast() };
     assert_eq!(Db::open_with(d.path().join("x"), "pw", bad).err().unwrap().code(), "invalid");
     assert!(!holds(d.path(), "sesame"));
+}
+
+#[test]
+fn filters_and_all_words_limit_every_search() {
+    let d = tempfile::tempdir().unwrap();
+    let db = open(d.path());
+    let add = |text: &str, meta: &[(&str, &str)]| {
+        let metadata = meta.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        db.remember("s", NewMemory { metadata, ..NewMemory::new(text).about(&["Tea"]).vector(vec![1.0, 0.0]) }).unwrap()
+    };
+    add("green tea", &[("kind", "drink"), ("team", "a")]);
+    add("tea pot", &[("kind", "tool"), ("team", "a")]);
+    add("black tea", &[("kind", "drink"), ("team", "b")]);
+    add("tea", &[]);
+    let ask = |db: &Db, text: &str, all_words, filter: &[(&str, Allowed)]| {
+        let filter = filter.iter().map(|(k, v)| (k.to_string(), v.clone())).collect();
+        let r = db.recall("s", Query { filter, all_words, vector: Some(vec![1.0, 0.0]), ..Query::new(text, "s") }).unwrap();
+        let mut r: Vec<_> = r.into_iter().map(|r| r.memory.text).collect();
+        r.sort();
+        r
+    };
+    let one = |v: &str| Allowed::One(v.into());
+    let any = |v: &[&str]| Allowed::Any(v.iter().map(|v| v.to_string()).collect());
+    let check = |db: &Db| {
+        assert_eq!(ask(db, "tea", false, &[("kind", one("drink"))]), ["black tea", "green tea"]);
+        assert_eq!(ask(db, "tea", false, &[("kind", one("drink")), ("team", one("a"))]), ["green tea"]);
+        assert_eq!(ask(db, "tea", false, &[("kind", any(&["drink", "tool", "none"]))]).len(), 3);
+        assert!(ask(db, "tea", false, &[("kind", any(&[]))]).is_empty());
+        assert!(ask(db, "tea", false, &[("other", one("drink"))]).is_empty());
+        assert_eq!(ask(db, "pots tea", true, &[]), ["tea pot"]);
+        assert!(ask(db, "tea unknown", true, &[]).is_empty());
+    };
+    check(&db);
+    drop(db);
+    check(&open(d.path()));
+}
+
+#[test]
+fn alpha_and_recency_change_the_order() {
+    let d = tempfile::tempdir().unwrap();
+    let db = open(d.path());
+    let old = NewMemory { valid_from: Some(1000), ..NewMemory::new("error E42 explained").vector(vec![0.0, 1.0]) };
+    db.remember("s", old).unwrap();
+    db.remember("s", NewMemory::new("what the error means").vector(vec![1.0, 0.0])).unwrap();
+    db.remember("t", NewMemory::new("other").vector(vec![0.5, 0.5])).unwrap();
+    for scopes in [&["s"][..], &["s", "t"]] {
+        let first = |alpha, recency_bias| {
+            let q = Query { alpha, recency_bias, hops: 0, vector: Some(vec![1.0, 0.0]), ..Query::new("E42", "s") };
+            texts(&db.recall_across(scopes, q).unwrap())[0].to_string()
+        };
+        assert_eq!(first(0.0, 0.0), "error E42 explained");
+        assert_eq!(first(1.0, 0.0), "what the error means");
+        assert_eq!((first(0.5, 0.0).as_str(), first(0.5, 0.8).as_str()), ("error E42 explained", "what the error means"));
+    }
+    assert_eq!(code(db.recall("s", Query { alpha: 1.5, ..Query::new("x", "s") })), "invalid");
+    assert_eq!(code(db.recall("s", Query { recency_bias: f32::NAN, ..Query::new("x", "s") })), "invalid");
+}
+
+#[test]
+fn files_documents_and_their_links() {
+    let d = tempfile::tempdir().unwrap();
+    let db = open(&d.path().join("m"));
+    let files = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/files");
+    let named = |name: &str| NewDocument { name: name.into(), ..Default::default() };
+    for f in ["policy.pdf", "policy.docx"] {
+        db.add_file("s", files.join(f), named(f)).unwrap();
+        let q = Query { filter: [("document".to_string(), Allowed::One(f.into()))].into(), ..Query::new("refunds", "s") };
+        assert!(texts(&db.recall("s", q).unwrap()).concat().contains("available within 30 days"), "{f}");
+    }
+    let csv = d.path().join("prices.csv");
+    std::fs::write(&csv, "item,price\ntea,3\n").unwrap();
+    let ids = db.add_file("s", &csv, named("prices")).unwrap();
+    assert_eq!(db.get("s", ids[0], View::of("s")).unwrap().text, "item: tea; price: 3");
+    std::fs::write(&csv, b"\x00\xff").unwrap();
+    std::fs::rename(&csv, d.path().join("x.bin")).unwrap();
+    assert_eq!(code(db.add_file("s", d.path().join("x.bin"), named("x"))), "invalid");
+    assert_eq!(code(db.add_file("s", d.path().join("missing"), named("x"))), "invalid");
+
+    let link = |id| NewLink { from: "Tea".into(), relation: "costs".into(), to: "Three".into(), source_memory: Some(id), ..Default::default() };
+    db.link("s", link(ids[0])).unwrap();
+    let near = |db: &Db| db.neighbors("s", "Tea", 1, 9, View::of("s")).unwrap().len();
+    assert_eq!(near(&db), 1);
+    let names = |db: &Db, who| db.documents("s", View::of(who)).unwrap().into_iter().map(|d| d.name).collect::<Vec<_>>();
+    assert_eq!(names(&db, "s"), ["policy.docx", "policy.pdf", "prices"]);
+    assert!(names(&db, "stranger").is_empty());
+    assert_eq!(db.end_document("s", "prices").unwrap(), 1);
+    assert_eq!(code(db.end_document("s", "prices")), "not_found");
+    drop(db);
+    let db = open(&d.path().join("m"));
+    assert_eq!((names(&db, "s").len(), near(&db)), (2, 0), "a link ends with the memory that proves it");
+}
+
+#[test]
+fn chats_become_facts_and_correct_old_ones() {
+    let d = tempfile::tempdir().unwrap();
+    let db = with_llm(d.path(), |_, input| {
+        if input.contains("nothing") {
+            return "{\"facts\": null, \"links\": null}".into();
+        }
+        if input.contains("broken") {
+            return "I cannot do that".into();
+        }
+        assert!(input.contains("- id 1: Ana works at Acme") && !input.contains("secret"), "{input}");
+        // Wrapped in a code block, with an empty fact, unknown ids and a bad link: all must be survived.
+        "```json\n{\"facts\": [{\"text\": \" \"}, {\"text\": \"Ana works at Globex\", \"entities\": [\"Ana\", \"Globex\", \"!\"], \"replaces\": 1},
+          {\"text\": \"Ana likes tea\", \"replaces\": 2}, {\"text\": \"Ana is new\", \"replaces\": 1}, {\"text\": \"ana works at Acme.\"}],
+          \"links\": [{\"from\": \"Ana\", \"relation\": \"works_at\", \"to\": \"Globex\", \"fact\": 1}, {\"from\": \"Ana\", \"relation\": \"x\", \"to\": \"?\", \"fact\": 9}]}\n```"
+            .into()
+    });
+    db.remember("ana", NewMemory::new("Ana works at Acme").about(&["Ana"])).unwrap();
+    db.remember("ana", NewMemory::new("secret about Ana works").readers(&["hr"])).unwrap();
+    let chat = |user: &str| NewChat { turns: vec![Turn { user: user.into(), assistant: "Noted.".into() }], user_name: Some("Ana".into()), ..Default::default() };
+    let ids = db.remember_chat("ana", chat("I work at Globex now, and I like tea")).unwrap();
+    assert_eq!(ids.len(), 3);
+    let get = |id| db.get("ana", id, View::of("ana")).unwrap();
+    assert_eq!((get(ids[0]).replaces, get(ids[1]).replaces, get(ids[2]).replaces), (Some(1), None, None));
+    assert_eq!(get(ids[0]).entities, ["Ana", "Globex"]);
+    assert_eq!(db.neighbors("ana", "Ana", 1, 9, View::of("ana")).unwrap()[0].path, ["Ana", "works_at", "Globex"]);
+    assert!(db.get("ana", 2, View::of("hr")).is_ok(), "a memory the readers cannot see is not replaced");
+    assert!(db.remember_chat("new", chat("nothing")).unwrap().is_empty());
+    assert_eq!(code(db.remember_chat("new", chat("broken"))), "model");
+    assert_eq!(db.scopes(), ["ana"]);
+    assert_eq!(code(db.remember_chat("ana", NewChat::default())), "invalid");
+}
+
+#[test]
+fn extract_builds_the_graph_and_think_reorders() {
+    let d = tempfile::tempdir().unwrap();
+    let db = with_llm(d.path(), |task, input| {
+        if task.contains("build a graph") {
+            assert!(input.starts_with("Teams"));
+            r#"{"entities": ["Payments"], "links": [{"from": "Payments", "relation": "owns", "to": "Billing"}]}"#
+        } else if task.contains("Rewrite") {
+            r#"{"queries": ["reimbursement", ""]}"#
+        } else {
+            assert!(input.contains("[3]") && input.contains("Question: money"));
+            // Puts the last passage first; a repeated and an impossible number are ignored.
+            r#"{"order": [3, 3, 99, 1]}"#
+        }
+        .into()
+    });
+    let doc = NewDocument { name: "t.md".into(), text: "# Teams\n\nPayments owns billing.".into(), extract: true, ..Default::default() };
+    db.add_document("docs", doc).unwrap();
+    assert_eq!(db.neighbors("docs", "Payments", 1, 9, View::of("docs")).unwrap()[0].entity, "Billing");
+    for t in ["money one", "money money two", "reimbursement three"] {
+        db.remember("s", NewMemory::new(t)).unwrap();
+    }
+    let q = Query { think: true, hops: 0, ..Query::new("money", "s") };
+    let quick = db.recall("s", Query { think: false, ..q.clone() }).unwrap();
+    assert_eq!(quick.len(), 2);
+    let r = db.recall("s", q.clone()).unwrap();
+    assert_eq!(r.len(), 3, "the other wording finds one more");
+    assert_eq!(r.iter().map(|r| r.why.model_rank).collect::<Vec<_>>(), [Some(1), Some(2), None]);
+    assert!(r.windows(2).all(|w| w[0].score > w[1].score));
+    assert_eq!(db.recall("s", Query { k: 1, ..q.clone() }).unwrap().len(), 1);
+    let p = prompt("Why?", &r);
+    assert!(p.contains("\n[1] ") && p.contains("\n[3] ") && p.ends_with("Question: Why?"));
+    drop(db);
+    assert_eq!(code(open(d.path()).recall("s", q)), "invalid");
+}
+
+/// While the model orders the results, their scope is forgotten and its name used again.
+#[test]
+fn think_returns_nothing_that_was_forgotten_meanwhile() {
+    let d = tempfile::tempdir().unwrap();
+    let (asked, wait) = std::sync::mpsc::channel();
+    let (go, going) = std::sync::mpsc::channel::<()>();
+    let db = with_llm(d.path(), move |task, _| {
+        if task.contains("Rewrite") {
+            return r#"{"queries": []}"#.into();
+        }
+        asked.send(()).unwrap();
+        going.recv().unwrap();
+        r#"{"order": [2, 1]}"#.into()
+    });
+    for t in ["fact a", "fact b"] {
+        db.remember("s", NewMemory::new(t)).unwrap();
+    }
+    std::thread::scope(|t| {
+        let r = t.spawn(|| db.recall("s", Query { think: true, ..Query::new("fact", "s") }).unwrap());
+        wait.recv().unwrap();
+        db.forget_scope("s").unwrap();
+        tick();
+        db.remember("s", NewMemory::new("fact c")).unwrap();
+        go.send(()).unwrap();
+        assert!(r.join().unwrap().is_empty());
+    });
 }

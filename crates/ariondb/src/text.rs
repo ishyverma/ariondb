@@ -47,6 +47,16 @@ impl TextIndex {
         self.total += len as u64;
     }
 
+    /// Documents that contain every word of the query.
+    pub fn with_all(&self, query: &str) -> HashSet<u32> {
+        let mut lists: Vec<_> = tokens(query).map(fold).map(|t| self.postings.get(&t).map_or(&[][..], |l| l)).collect();
+        lists.sort_unstable_by_key(|l| l.len());
+        let Some((first, rest)) = lists.split_first() else { return HashSet::new() };
+        // Postings are in document order, so each can be found by halving.
+        let has = |l: &&[(u32, u32)], d: &u32| l.binary_search_by_key(d, |p| p.0).is_ok();
+        first.iter().map(|p| p.0).filter(|d| rest.iter().all(|l| has(l, d))).collect()
+    }
+
     pub fn search(&self, query: &str, k: usize, admit: &dyn Fn(u32) -> bool) -> Vec<Hit> {
         let n = self.lengths.len() as f32;
         let avg = (self.total as f32 / n).max(1.0);

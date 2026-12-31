@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -52,6 +52,14 @@ test("methods", async () => {
   assert.equal((await db.addDocument("docs", { name: "tea.md", text: "# Tea\n\nHot.\n\n# Milk\n\nCold.", readers: ["*"] })).length, 2);
   const both = await db.recall(["s", "docs", "missing"], { text: "tea", k: 2, ...view });
   assert.deepEqual(both.map((h) => h.scope).sort(), ["docs", "s"]);
+  const csv = `${fresh()}.csv`;
+  writeFileSync(csv, "item,price\ntea,3\n");
+  await db.addFile("docs", csv, { name: "prices", readers: ["*"], metadata: { kind: "table" } });
+  const hits = await db.recall("docs", { text: "tea", filter: { kind: ["table"] }, all_words: true, recency_bias: 0.2, ...view });
+  assert.match(await db.prompt("How much is tea?", hits), /\[1\] \(prices\) item: tea; price: 3/);
+  assert.deepEqual((await db.documents("docs", view)).map((d) => d.name), ["prices", "tea.md"]);
+  assert.equal(await db.endDocument("docs", "prices"), 1);
+  await assert.rejects(db.rememberChat("s", { turns: [{ user: "I like tea", assistant: "Noted" }] }), { code: "invalid" });
   await db.forgetScope("docs");
   await db.end("s", a);
   assert.equal((await db.history("s", a, view)).length, 1);

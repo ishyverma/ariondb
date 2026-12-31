@@ -25,4 +25,4 @@ jobs:
         with: { node-version: 24 }
       - uses: astral-sh/setup-uv@v5
       - run: scripts/test-bindings.sh
-      - run: examples/cross_language.sh
+      - run: scripts/test-examples.sh

@@ -1,4 +1,17 @@
-# Comparison with HydraDB's open engine
+# Speed
+
+Apple M3, 8 GB. 20,000 memories, 384 dimensions, encryption and audit log on, synthetic clustered data. Run it yourself: `cargo run --release -p ariondb --example bench`.
+
+| Operation | p50 | p99 |
+|---|---|---|
+| Recall: vector + keyword + graph, 10 results | 0.24 ms | 0.42 ms |
+| Recall: vector only | 0.18 ms | 0.79 ms |
+| Neighbours, 2 hops | 0.015 ms | 0.023 ms |
+| Single write, flushed to the physical disk | 3.1 ms | 4.1 ms |
+
+Bulk insert runs at about 5,000 memories/s. The first query after opening takes about 130 ms because it loads the scope into memory.
+
+## Comparison with HydraDB's open engine
 
 Measured on 31 December 2026 on an Apple M3 with 8 GB of RAM. ArionDB 0.1.0, HydraDB 0.6.0 (official Docker image, local store, the single-node recipe from its README, telemetry off). A graph of 2,000 nodes and 9,983 edges, one Python client.
 

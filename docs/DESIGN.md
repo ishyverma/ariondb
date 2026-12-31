@@ -2,6 +2,15 @@
 
 Written for someone who knows some programming and is still learning Rust and databases. Read it next to the code; each section names its file.
 
+```mermaid
+flowchart TD
+  API["Rust · Python · TypeScript · Go · CLI · MCP"] --> DB["Database layer<br/>permissions, time, audit"]
+  DB --> IX["In-memory index per scope<br/>HNSW · BM25 · CSR graph"]
+  DB --> ENC["Encrypt with the scope's key"]
+  ENC --> WAL["Write-ahead log"] --> MEM["Memtable"] --> SST["Sorted files, compaction"]
+  KEYS["Keyring<br/>one key per scope"] --> ENC
+```
+
 ## 1. The storage engine: `src/engine/`
 
 The engine is a sorted key-value store. It knows nothing about memories.
@@ -61,9 +70,13 @@ When a fact ends we do not edit it. We write a small `Closure` beside it: "at ti
 
 Only the texts of the final results are read and decrypted from storage.
 
-## 6. Documents and embeddings: `src/document.rs`, `src/embed.rs`
+## 6. Documents and models: `src/files.rs`, `src/document.rs`, `src/server.rs`, `src/assist.rs`
 
 A document is not a new kind of record. It becomes ordinary memories that carry the document's name, so permissions, time travel and forgetting already work. Adding it again ends the old passages and stores the new ones in one atomic batch.
+
+**Filters** are checked during each search, like permissions. Each `name = value` pair is a number held in RAM with the memory.
+
+**The language model is never trusted.** It may only replace ids that it was shown, and only facts that the readers of the conversation can see. `think` holds no lock while the model works, which may take seconds, so it checks at the end that every result still exists and may still be read. Without that check, something forgotten meanwhile could come back.
 
 Vectors are requested *before* any lock is taken. A slow server delays only the caller, and a failed one leaves nothing half-written.
 
@@ -82,6 +95,8 @@ Every binding calls the same function: an operation name plus JSON-like argument
 | Plaintext on disk | All files searched for known words |
 | Edited audit log | Lines changed, swapped, removed, cut off |
 | Late results or deadlock across scopes | Opposite orders, writers and forgetting at once |
+| Forgotten data returned by a slow `think` | A scope is forgotten and its name reused while the model works |
+| A model that answers nonsense | Unknown ids, bad links, code blocks, no JSON |
 | Approximate search too approximate | Compared with exact search, with and without filters |
 
 ## 9. Decisions worth questioning

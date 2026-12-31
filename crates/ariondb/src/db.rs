@@ -1,11 +1,12 @@
 use crate::audit::{Audit, AuditEntry};
 use crate::crypto::{random, Contents, Key, Keyring, ScopeKey};
 use crate::document;
-use crate::embed::{Client, Embedder};
 use crate::engine::{Batch, Durability, Engine, EngineOptions};
 use crate::error::{corrupt, invalid, Error, Result};
 use crate::hnsw::dot;
+use crate::files;
 use crate::index::*;
+use crate::server::{Client, ModelServer};
 use crate::types::*;
 use parking_lot::{Mutex, RwLock};
 use serde::de::DeserializeOwned;
@@ -43,11 +44,13 @@ pub struct Options {
     pub memtable_mb: usize,
     pub cache_mb: usize,
     /// Makes a vector for every memory and question that comes without one.
-    pub embedder: Option<Embedder>,
+    pub embedder: Option<ModelServer>,
+    /// A language model for `remember_chat`, `extract` and `think`.
+    pub llm: Option<ModelServer>,
 }
 impl Default for Options {
     fn default() -> Self {
-        Options { durability: Durability::Full, audit_reads: true, memtable_mb: 32, cache_mb: 64, embedder: None }
+        Options { durability: Durability::Full, audit_reads: true, memtable_mb: 32, cache_mb: 64, embedder: None, llm: None }
     }
 }
 
@@ -74,6 +77,7 @@ pub struct Db {
     audit: Mutex<Audit>,
     clock: AtomicI64,
     embedder: Option<Client>,
+    pub(crate) llm: Option<Client>,
     opts: Options,
     _lock: File,
 }
@@ -108,6 +112,16 @@ fn check_span(from: Millis, to: Option<Millis>) -> Result<()> {
     }
     Ok(())
 }
+/// Ends a memory together with the links it proves.
+fn close_with_links(b: &mut Batch, ix: &Index, key: &ScopeKey, id: u64, c: Closure, links: &mut Vec<(u64, Closure)>) -> Result<()> {
+    seal(b, key, MEMORY_END, id, &c)?;
+    let c = Closure { by: None, ..c };
+    for l in ix.proved_by(id) {
+        seal(b, key, LINK_END, l, &c)?;
+        links.push((l, c));
+    }
+    Ok(())
+}
 fn commitment(nonce: &str, name: &str) -> String {
     blake3::hash(format!("ariondb-forget:{nonce}:{name}").as_bytes()).to_hex().to_string()
 }
@@ -126,6 +140,7 @@ impl Db {
             return Err(invalid("memtable_mb must be 1 to 1024 and cache_mb at most 1048576"));
         }
         let embedder = opts.embedder.clone().map(Client::new).transpose()?;
+        let llm = opts.llm.clone().map(Client::new).transpose()?;
         let dir = path.as_ref();
         std::fs::create_dir_all(dir)?;
         #[cfg(unix)]
@@ -155,6 +170,7 @@ impl Db {
             audit: Mutex::new(audit),
             clock: AtomicI64::new(0),
             embedder,
+            llm,
             opts,
             _lock: lock,
         })
@@ -287,6 +303,24 @@ impl Db {
     /// Splits a document into passages and stores each as a memory. If the scope already
     /// has a document with this name, its passages end in the same atomic write.
     pub fn add_document(&self, scope: &str, d: NewDocument) -> Result<Vec<u64>> {
+        let markdown = d.name.rsplit_once('.').is_some_and(|(_, end)| files::is_markdown(&end.to_lowercase()));
+        self.add_text(scope, d, markdown)
+    }
+
+    /// Like `add_document`, reading the text from a file: text, Markdown, PDF, DOCX,
+    /// CSV or TSV. `d.text` must be empty; `d.name` defaults to the path.
+    pub fn add_file(&self, scope: &str, path: impl AsRef<Path>, mut d: NewDocument) -> Result<Vec<u64>> {
+        if !d.text.is_empty() {
+            return Err(invalid("give a file or a text, not both"));
+        }
+        if d.name.is_empty() {
+            d.name = path.as_ref().display().to_string();
+        }
+        let (text, markdown) = files::read(path.as_ref())?;
+        self.add_text(scope, NewDocument { text, ..d }, markdown)
+    }
+
+    fn add_text(&self, scope: &str, d: NewDocument, markdown: bool) -> Result<Vec<u64>> {
         check_name("document name", &d.name)?;
         let max = d.passage_chars.unwrap_or(1000);
         if !document::PASSAGE.contains(&max) {
@@ -298,8 +332,7 @@ impl Db {
         if d.metadata.contains_key(DOCUMENT) || d.metadata.contains_key(PART) {
             return Err(invalid("the metadata names \"document\" and \"part\" are set by add_document"));
         }
-        let lower = d.name.to_lowercase();
-        let parts = document::split(&d.text, lower.ends_with(".md") || lower.ends_with(".markdown"), max);
+        let parts = document::split(&d.text, markdown, max);
         if parts.is_empty() {
             return Err(invalid("the document has no text"));
         }
@@ -316,10 +349,32 @@ impl Db {
                 ..Default::default()
             }
         });
-        self.store(scope, items.collect(), Some(&d.name))
+        if d.extract {
+            self.store_annotated(scope, items.collect(), &d.name)
+        } else {
+            self.store(scope, items.collect(), Some(&d.name))
+        }
     }
 
-    fn store(&self, scope: &str, items: Vec<NewMemory>, document: Option<&str>) -> Result<Vec<u64>> {
+    /// The documents in a scope that the caller may see.
+    pub fn documents(&self, scope: &str, view: View) -> Result<Vec<Document>> {
+        let s = self.scope(scope, false)?;
+        let ix = s.index.read();
+        let out = ix.documents(&ix.eye(&view, self.now())?);
+        self.log_read("documents", ix.key()?, &view.principals, out.len())?;
+        Ok(out)
+    }
+
+    /// Ends every passage of a document. It stays in history; to destroy it, forget the
+    /// passages or the scope. Returns how many passages ended.
+    pub fn end_document(&self, scope: &str, name: &str) -> Result<usize> {
+        self.end_all(scope, None, "end_document", |ix| match ix.open_passages(name) {
+            ids if ids.is_empty() => Err(Error::NotFound(format!("document {name}"))),
+            ids => Ok(ids),
+        })
+    }
+
+    pub(crate) fn store(&self, scope: &str, items: Vec<NewMemory>, document: Option<&str>) -> Result<Vec<u64>> {
         if items.is_empty() {
             return Ok(vec![]);
         }
@@ -376,6 +431,7 @@ impl Db {
         // Taken again under the lock so that times never run backwards within a scope.
         let now = self.now();
         let mut batch = Batch::default();
+        let mut links = vec![];
         let (ids, closures) = {
             let ix = s.index.read();
             let key = ix.key()?;
@@ -385,7 +441,7 @@ impl Db {
             let (mut ids, mut closures) = (vec![], HashMap::new());
             for old in document.map(|d| ix.open_passages(d)).unwrap_or_default() {
                 let c = Closure { closed_at: now, valid_to: records[0].valid_from, by: None };
-                seal(&mut batch, key, MEMORY_END, old, &c)?;
+                close_with_links(&mut batch, &ix, key, old, c, &mut links)?;
                 closures.insert(old, c);
             }
             for (n, r) in records.iter_mut().enumerate() {
@@ -400,7 +456,7 @@ impl Db {
                     if r.readers.is_empty() {
                         r.readers = ix.reader_names(old).unwrap_or_default();
                     }
-                    seal(&mut batch, key, MEMORY_END, old, &c)?;
+                    close_with_links(&mut batch, &ix, key, old, c, &mut links)?;
                 }
                 if r.readers.is_empty() {
                     r.readers = vec![scope.to_string()];
@@ -419,6 +475,9 @@ impl Db {
             }
             for (id, c) in closures {
                 ix.close_memory(id, c);
+            }
+            for (id, c) in links {
+                ix.close_link(id, c);
             }
             ix.vectors.link_pending();
             ix.key()?.id
@@ -493,38 +552,53 @@ impl Db {
     }
 
     /// Marks a memory or link as no longer true from `at` (default: now) onwards.
-    /// It stays visible when you look at earlier moments.
+    /// It stays visible when you look at earlier moments. Links that a memory proves end with it.
     pub fn end(&self, scope: &str, id: u64, at: Option<Millis>) -> Result<()> {
+        self.end_all(scope, at, "end", |_| Ok(vec![id])).map(|_| ())
+    }
+
+    fn end_all(&self, scope: &str, at: Option<Millis>, op: &str, pick: impl FnOnce(&Index) -> Result<Vec<u64>>) -> Result<usize> {
         let s = self.scope(scope, false)?;
         let _w = s.writer.lock();
         let now = self.now();
         let c = Closure { closed_at: now, valid_to: at.unwrap_or(now), by: None };
         let mut batch = Batch::default();
-        let is_memory = {
+        let (mut memories, mut links) = (vec![], vec![]);
+        let ids = {
             let ix = s.index.read();
             let key = ix.key()?;
-            let (span, memory) = match (ix.memory_span(id), ix.link_span(id)) {
-                (Some(s), _) => (s, true),
-                (_, Some(s)) => (s, false),
-                _ => return Err(Error::NotFound(format!("memory or link {id}"))),
-            };
-            if span.closure.is_some() {
-                return Err(invalid(format!("{id} was already replaced or ended")));
+            let ids = pick(&ix)?;
+            for &id in &ids {
+                let (span, memory) = match (ix.memory_span(id), ix.link_span(id)) {
+                    (Some(s), _) => (s, true),
+                    (_, Some(s)) => (s, false),
+                    _ => return Err(Error::NotFound(format!("memory or link {id}"))),
+                };
+                if span.closure.is_some() {
+                    return Err(invalid(format!("{id} was already replaced or ended")));
+                }
+                if memory {
+                    close_with_links(&mut batch, &ix, key, id, c, &mut links)?;
+                    memories.push(id);
+                } else {
+                    seal(&mut batch, key, LINK_END, id, &c)?;
+                    links.push((id, c));
+                }
             }
-            seal(&mut batch, key, if memory { MEMORY_END } else { LINK_END }, id, &c)?;
-            memory
+            ids
         };
         self.engine.commit(batch)?;
         let mut ix = s.index.write();
-        if is_memory {
+        for id in memories {
             ix.close_memory(id, c);
-        } else {
+        }
+        for (id, c) in links {
             ix.close_link(id, c);
         }
         let scope_id = ix.key()?.id;
         drop(ix);
-        self.log("end", scope_id, json!({"id": id}))?;
-        Ok(())
+        self.log(op, scope_id, json!({"id": ids[0], "count": ids.len()}))?;
+        Ok(ids.len())
     }
 
     fn fetch(&self, ix: &Index, id: u64, as_of: Option<Millis>) -> Result<Memory> {
@@ -578,8 +652,17 @@ impl Db {
         if q.vector.is_none() && q.text.trim().is_empty() {
             return Err(invalid("give a text, a vector, or both"));
         }
+        if !(0.0..=1.0).contains(&q.alpha) || !(0.0..=1.0).contains(&q.recency_bias) {
+            return Err(invalid("alpha and recency_bias must be 0 to 1"));
+        }
+        if q.all_words && entity_key(&q.text).is_empty() {
+            return Err(invalid("all_words needs words in text"));
+        }
         if scopes.is_empty() || scopes.len() > 100 {
             return Err(invalid("give 1 to 100 scopes"));
+        }
+        if q.think {
+            return self.recall_thinking(scopes, q);
         }
         let mut open = vec![];
         for (n, name) in scopes.iter().enumerate() {
@@ -613,19 +696,48 @@ impl Db {
             if unit.as_ref().is_some_and(|v| ix.vectors.dim != 0 && v.len() != ix.vectors.dim) {
                 return Err(invalid(format!("scope {name} uses vectors of length {}", ix.vectors.dim)));
             }
-            let eye = ix.eye(&q.view(), now)?;
+            let mut eye = ix.eye(&q.view(), now)?;
+            ix.narrow(&mut eye, &q);
             for f in ix.recall(&eye, &q, unit.as_deref()) {
                 let memory = self.fetch(ix, f.id, q.as_of)?;
                 out.push(Recalled { scope: name.to_string(), score: f.score, why: f.why, memory });
             }
         }
         if held.len() > 1 {
-            out = merge(out, q.k);
+            out = merge(out, &q, now);
         }
         for (_, name, ix) in &held {
             self.log_read("recall", ix.key()?, &q.principals, out.iter().filter(|r| r.scope == *name).count())?;
         }
         Ok(out)
+    }
+
+    /// Drops results that the caller may no longer read, because they were ended or
+    /// forgotten since they were found.
+    pub(crate) fn keep_readable(&self, hits: &mut Vec<Recalled>, q: &Query) -> Result<()> {
+        let names: std::collections::BTreeSet<String> = hits.iter().map(|h| h.scope.clone()).collect();
+        let mut open = vec![];
+        for name in &names {
+            match self.scope(name, false) {
+                Ok(s) => open.push((name, s)),
+                Err(Error::ScopeNotFound) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        let now = self.now();
+        // In name order, like every place that holds several scopes.
+        let held = open.iter().map(|(n, s)| {
+            let ix = s.index.read();
+            Ok((*n, (ix.eye(&q.view(), now)?, ix)))
+        });
+        let held = held.collect::<Result<HashMap<_, _>>>()?;
+        hits.retain(|h| {
+            held.get(&h.scope).is_some_and(|(eye, ix)| {
+                // The time tells apart a new scope that reuses the name and the ids.
+                ix.sees_memory(eye, h.memory.id) && ix.memory_span(h.memory.id).is_some_and(|s| s.recorded_at == h.memory.recorded_at)
+            })
+        });
+        Ok(())
     }
 
     /// Entities connected to `entity`, nearest first, each with the path to it.

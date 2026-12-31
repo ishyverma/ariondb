@@ -9,14 +9,18 @@ export interface Options {
   memtable_mb?: number;
   cache_mb?: number;
   /** Makes a vector for every memory and question that comes without one. */
-  embedder?: Embedder;
+  embedder?: ModelServer;
+  /** A language model for rememberChat, extract and think. */
+  llm?: ModelServer;
 }
-/** Any server with an OpenAI-style /embeddings address. Texts and questions are sent to it. */
-export interface Embedder {
-  /** Address without "/embeddings", e.g. "http://localhost:11434/v1". */
+/** Any server that speaks the OpenAI format. What the model works on is sent to it. */
+export interface ModelServer {
+  /** Address without "/embeddings" or "/chat/completions", e.g. "http://localhost:11434/v1". */
   url: string;
   model: string;
   key?: string;
+  /** For language models that think first: "none", "low", ... Leave out for other models. */
+  reasoning_effort?: string;
 }
 export interface NewDocument {
   /** Adding the same name again replaces the document. ".md" files are split at headings. */
@@ -28,6 +32,20 @@ export interface NewDocument {
   metadata?: Record<string, string>;
   /** Longest passage, in characters. Default 1000. */
   passage_chars?: number;
+  /** Ask the language model for the entities and relationships in each passage. */
+  extract?: boolean;
+}
+export interface NewChat {
+  turns: { user: string; assistant: string }[];
+  user_name?: string;
+  readers?: string[];
+  source?: string;
+  metadata?: Record<string, string>;
+}
+export interface Document {
+  name: string;
+  /** Memory ids of its passages, in order. */
+  passages: number[];
 }
 export interface NewMemory {
   text: string;
@@ -66,6 +84,16 @@ export interface Query extends View {
   k?: number;
   hops?: number;
   ef?: number;
+  /** Only memories with this metadata. A list allows any of its values. */
+  filter?: Record<string, string | string[]>;
+  /** Only memories that contain every word of `text`. */
+  all_words?: boolean;
+  /** 1 counts only meaning, 0 only words. Default 0.5. */
+  alpha?: number;
+  /** 0 to 1: how much newer facts are favoured. Default 0. */
+  recency_bias?: number;
+  /** Let the language model reword the question and order the results. Slower. */
+  think?: boolean;
 }
 export interface Memory {
   id: number;
@@ -90,6 +118,8 @@ export interface Recalled {
     keyword_rank: number | null;
     bm25: number | null;
     graph_rank: number | null;
+    /** Place given by the language model, when `think` was on. */
+    model_rank: number | null;
     path: string[];
   };
   memory: Memory;
@@ -117,7 +147,7 @@ export interface AuditEntry {
 }
 export type ErrorCode =
   | "io" | "corruption" | "wrong_key" | "locked" | "closed" | "scope_not_found"
-  | "not_found" | "permission_required" | "invalid" | "poisoned" | "embedding";
+  | "not_found" | "permission_required" | "invalid" | "poisoned" | "model";
 
 export class ArionError extends Error {
   code: ErrorCode;
@@ -131,6 +161,15 @@ export class Db {
   remember(scope: string, memory: string | NewMemory): Promise<number>;
   rememberMany(scope: string, items: NewMemory[]): Promise<number[]>;
   addDocument(scope: string, document: NewDocument): Promise<number[]>;
+  /** Text, Markdown, PDF, DOCX, CSV or TSV. The name defaults to the path. */
+  addFile(scope: string, path: string, options?: Partial<Omit<NewDocument, "text">>): Promise<number[]>;
+  documents(scope: string, view: View): Promise<Document[]>;
+  /** Ends every passage. The document stays in history. Returns how many ended. */
+  endDocument(scope: string, name: string): Promise<number>;
+  /** Lets the language model find the facts. Corrections replace old facts. */
+  rememberChat(scope: string, chat: NewChat): Promise<number[]>;
+  /** Writes the question and the results as one prompt for a language model. */
+  prompt(question: string, hits: Recalled[]): Promise<string>;
   link(scope: string, link: NewLink): Promise<number>;
   end(scope: string, id: number, at?: Millis): Promise<null>;
   /** Searches one scope, or several together. In a list, scopes that do not exist are skipped. */

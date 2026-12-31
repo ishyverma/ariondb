@@ -42,6 +42,21 @@ export class Db {
   addDocument(scope, document) {
     return this.call("add_document", { scope, ...document });
   }
+  addFile(scope, path, options) {
+    return this.call("add_file", { scope, path, ...options });
+  }
+  documents(scope, view) {
+    return this.call("documents", { scope, ...view });
+  }
+  endDocument(scope, name) {
+    return this.call("end_document", { scope, name });
+  }
+  rememberChat(scope, chat) {
+    return this.call("remember_chat", { scope, ...chat });
+  }
+  prompt(question, hits) {
+    return this.call("prompt", { question, hits });
+  }
   link(scope, link) {
     return this.call("link", { scope, ...link });
   }

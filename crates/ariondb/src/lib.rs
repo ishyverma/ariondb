@@ -18,22 +18,25 @@
 //! ```
 #![forbid(unsafe_code)]
 pub mod api;
+mod assist;
 mod audit;
 mod crypto;
 mod db;
 mod document;
-mod embed;
 mod engine;
 mod error;
+mod files;
 mod graph;
 mod hnsw;
 mod index;
+mod server;
 mod text;
 mod types;
 
+pub use assist::prompt;
 pub use audit::AuditEntry;
 pub use db::{Db, Options};
-pub use embed::Embedder;
 pub use engine::Durability;
 pub use error::{Error, Result};
+pub use server::ModelServer;
 pub use types::*;

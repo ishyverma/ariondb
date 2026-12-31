@@ -1,13 +1,15 @@
 mod mcp;
 
-use ariondb::{Db, Embedder, Memory, NewDocument, NewLink, NewMemory, Options, Query, Receipt, Result, View};
+use ariondb::{Allowed, Db, ModelServer, Memory, NewDocument, NewLink, NewMemory, Options, Query, Receipt, Result, View};
 use clap::{Args, Parser, Subcommand};
 use std::path::PathBuf;
 
 /// ArionDB: memory for AI agents. The passphrase is read from ARION_KEY.
 ///
 /// To search by meaning, set ARION_EMBED_URL (e.g. http://localhost:11434/v1) and
-/// ARION_EMBED_MODEL, plus ARION_EMBED_KEY if the server wants one.
+/// ARION_EMBED_MODEL, plus ARION_EMBED_KEY if the server wants one. For --extract and
+/// --think, set ARION_LLM_URL, ARION_LLM_MODEL and ARION_LLM_KEY in the same way.
+/// ARION_LLM_REASONING=none makes models that think first answer at once.
 #[derive(Parser)]
 #[command(name = "arion", version)]
 struct Cli {
@@ -48,7 +50,7 @@ enum Cmd {
         #[arg(long)]
         replaces: Option<u64>,
     },
-    /// Split text or Markdown files into passages and store them. Adding a file again replaces it
+    /// Split files into passages and store them: text, Markdown, PDF, DOCX, CSV or TSV. Adding a file again replaces it
     Add {
         scope: String,
         #[arg(required = true)]
@@ -59,7 +61,18 @@ enum Cmd {
         /// Who may read them (repeatable)
         #[arg(long)]
         reader: Vec<String>,
+        /// Ask the language model for entities and relationships
+        #[arg(long)]
+        extract: bool,
     },
+    /// List the documents in a scope
+    Documents {
+        scope: String,
+        #[command(flatten)]
+        asker: Asker,
+    },
+    /// End a document. It stays in history
+    EndDocument { scope: String, name: String },
     /// Search memories
     Recall {
         scope: String,
@@ -67,6 +80,18 @@ enum Cmd {
         /// Another scope to search at the same time (repeatable)
         #[arg(long)]
         also: Vec<String>,
+        /// Only memories with this metadata, as name=value (repeatable; the same name twice means either)
+        #[arg(long = "where", value_name = "NAME=VALUE")]
+        filter: Vec<String>,
+        /// Only memories that contain every word
+        #[arg(long)]
+        all_words: bool,
+        /// Favour newer facts, from 0 to 1
+        #[arg(long, default_value_t = 0.0)]
+        newer: f32,
+        /// Let the language model reword the question and order the results
+        #[arg(long)]
+        think: bool,
         #[arg(short, default_value_t = 5)]
         k: usize,
         #[command(flatten)]
@@ -145,29 +170,39 @@ fn pretty(v: &impl serde::Serialize) {
 
 fn run(cli: Cli) -> Result<()> {
     let key = std::env::var("ARION_KEY").map_err(|_| ariondb::Error::Invalid("set the passphrase in ARION_KEY".into()))?;
-    let var = |name| std::env::var(name).ok().filter(|v| !v.is_empty());
-    let embedder = match (var("ARION_EMBED_URL"), var("ARION_EMBED_MODEL")) {
-        (Some(url), Some(model)) => Some(Embedder { url, model, key: var("ARION_EMBED_KEY") }),
-        (None, None) => None,
-        _ => return Err(ariondb::Error::Invalid("set both ARION_EMBED_URL and ARION_EMBED_MODEL, or neither".into())),
+    let var = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
+    let server = |kind: &str| match (var(&format!("ARION_{kind}_URL")), var(&format!("ARION_{kind}_MODEL"))) {
+        (Some(url), Some(model)) => Ok(Some(ModelServer { url, model, key: var(&format!("ARION_{kind}_KEY")), reasoning_effort: var(&format!("ARION_{kind}_REASONING")) })),
+        (None, None) => Ok(None),
+        _ => Err(ariondb::Error::Invalid(format!("set both ARION_{kind}_URL and ARION_{kind}_MODEL, or neither"))),
     };
-    let db = Db::open_with(&cli.db, &key, Options { embedder, ..Default::default() })?;
+    let db = Db::open_with(&cli.db, &key, Options { embedder: server("EMBED")?, llm: server("LLM")?, ..Default::default() })?;
     match cli.cmd {
         Cmd::Remember { scope, text, about, reader, replaces } => {
             let m = NewMemory { text, entities: about, readers: reader, replaces, ..Default::default() };
             println!("#{}", db.remember(&scope, m)?);
         }
-        Cmd::Add { scope, files, about, reader } => {
+        Cmd::Add { scope, files, about, reader, extract } => {
             for f in files {
-                let text = std::fs::read_to_string(&f).map_err(|e| ariondb::Error::Invalid(format!("{}: {e}", f.display())))?;
-                let d = NewDocument { name: f.display().to_string(), text, entities: about.clone(), readers: reader.clone(), ..Default::default() };
-                println!("{}: {} passages", f.display(), db.add_document(&scope, d)?.len());
+                let d = NewDocument { extract, entities: about.clone(), readers: reader.clone(), ..Default::default() };
+                println!("{}: {} passages", f.display(), db.add_file(&scope, &f, d)?.len());
             }
         }
-        Cmd::Recall { scope, query, also, k, asker } => {
+        Cmd::Documents { scope, asker } => {
+            let v = asker.view(&scope);
+            db.documents(&scope, v)?.iter().for_each(|d| println!("{}: {} passages", d.name, d.passages.len()));
+        }
+        Cmd::EndDocument { scope, name } => println!("ended {} passages", db.end_document(&scope, &name)?),
+        Cmd::Recall { scope, query, also, filter, all_words, newer, think, k, asker } => {
+            let mut wanted: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+            for f in filter {
+                let (name, value) = f.split_once('=').ok_or_else(|| ariondb::Error::Invalid(format!("--where needs name=value, not {f}")))?;
+                wanted.entry(name.into()).or_default().push(value.into());
+            }
+            let filter = wanted.into_iter().map(|(k, v)| (k, Allowed::Any(v))).collect();
             let v = asker.view(&scope);
             let scopes: Vec<_> = std::iter::once(&scope).chain(&also).map(String::as_str).collect();
-            let hits = db.recall_across(&scopes, Query { text: query, k, principals: v.principals, as_of: v.as_of, ..Default::default() })?;
+            let hits = db.recall_across(&scopes, Query { text: query, k, filter, all_words, recency_bias: newer, think, principals: v.principals, as_of: v.as_of, ..Default::default() })?;
             if hits.is_empty() {
                 println!("nothing found");
             }
@@ -185,6 +220,9 @@ fn run(cli: Cli) -> Result<()> {
                 }
                 if h.why.graph_rank.is_some() {
                     why.push(format!("graph: {}", h.why.path.join(" ")));
+                }
+                if let Some(r) = h.why.model_rank {
+                    why.push(format!("model #{r}"));
                 }
                 println!("    score {:.4} ({})", h.score, why.join(", "));
             }

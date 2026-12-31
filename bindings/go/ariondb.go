@@ -47,14 +47,18 @@ type Options struct {
 	MemtableMB int    `json:"memtable_mb,omitempty"`
 	CacheMB    int    `json:"cache_mb,omitempty"`
 	// Embedder makes a vector for every memory and question that comes without one.
-	Embedder *Embedder `json:"embedder,omitempty"`
+	Embedder *ModelServer `json:"embedder,omitempty"`
+	// LLM is a language model for RememberChat, Extract and Think.
+	LLM *ModelServer `json:"llm,omitempty"`
 }
 
-// Embedder is any server with an OpenAI-style /embeddings address. Texts and questions are sent to it.
-type Embedder struct {
-	URL   string `json:"url"` // without "/embeddings", e.g. "http://localhost:11434/v1"
+// ModelServer is any server that speaks the OpenAI format. What the model works on is sent to it.
+type ModelServer struct {
+	URL   string `json:"url"` // without "/embeddings" or "/chat/completions", e.g. "http://localhost:11434/v1"
 	Model string `json:"model"`
 	Key   string `json:"key,omitempty"`
+	// ReasoningEffort is for language models that think first: "none", "low", ... Leave empty for others.
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
 }
 
 // NewMemory is a memory to store. Only Text is required. Times are Unix milliseconds.
@@ -79,6 +83,27 @@ type NewDocument struct {
 	Source       string            `json:"source,omitempty"`
 	Metadata     map[string]string `json:"metadata,omitempty"`
 	PassageChars int               `json:"passage_chars,omitempty"` // default 1000
+	Extract      bool              `json:"extract,omitempty"`       // ask the language model for entities and links
+}
+
+type Turn struct {
+	User      string `json:"user"`
+	Assistant string `json:"assistant"`
+}
+
+// NewChat is a conversation to learn facts from.
+type NewChat struct {
+	Turns    []Turn            `json:"turns"`
+	UserName string            `json:"user_name,omitempty"`
+	Readers  []string          `json:"readers,omitempty"`
+	Source   string            `json:"source,omitempty"`
+	Metadata map[string]string `json:"metadata,omitempty"`
+}
+
+// Document is a document as it is now. Passages are memory ids, in order.
+type Document struct {
+	Name     string   `json:"name"`
+	Passages []uint64 `json:"passages"`
 }
 
 // NewLink is a relationship From --Relation--> To.
@@ -111,6 +136,12 @@ type Query struct {
 	K      int       `json:"k,omitempty"`
 	Hops   *int      `json:"hops,omitempty"` // nil means 1; point to 0 to turn graph search off
 	Ef     int       `json:"ef,omitempty"`
+	// Filter keeps only memories with this metadata. Any value of a list will do.
+	Filter      map[string][]string `json:"filter,omitempty"`
+	AllWords    bool                `json:"all_words,omitempty"`    // only memories with every word of Text
+	Alpha       *float64            `json:"alpha,omitempty"`        // 1 counts only meaning, 0 only words; nil means 0.5
+	RecencyBias float64             `json:"recency_bias,omitempty"` // 0 to 1: how much newer facts are favoured
+	Think       bool                `json:"think,omitempty"`        // let the language model reword and reorder; slower
 }
 
 type Memory struct {
@@ -133,6 +164,7 @@ type Why struct {
 	KeywordRank *int     `json:"keyword_rank"`
 	BM25        *float32 `json:"bm25"`
 	GraphRank   *int     `json:"graph_rank"`
+	ModelRank   *int     `json:"model_rank"`
 	Path        []string `json:"path"`
 }
 
@@ -295,6 +327,44 @@ func (d *DB) AddDocument(scope string, doc NewDocument) ([]uint64, error) {
 		scoped
 		NewDocument
 	}{scoped{scope}, doc})
+}
+
+// AddFile is AddDocument for a text, Markdown, PDF, DOCX, CSV or TSV file. doc.Text must
+// be empty; doc.Name defaults to the path.
+func (d *DB) AddFile(scope, path string, doc NewDocument) ([]uint64, error) {
+	return call[[]uint64](d, "add_file", struct {
+		scoped
+		NewDocument
+		Path string `json:"path"`
+	}{scoped{scope}, doc, path})
+}
+
+func (d *DB) Documents(scope string, v View) ([]Document, error) {
+	return call[[]Document](d, "documents", struct {
+		scoped
+		View
+	}{scoped{scope}, v})
+}
+
+// EndDocument ends every passage and returns how many. The document stays in history.
+func (d *DB) EndDocument(scope, name string) (int, error) {
+	return call[int](d, "end_document", map[string]string{"scope": scope, "name": name})
+}
+
+// RememberChat lets the language model find the facts. Corrections replace old facts.
+func (d *DB) RememberChat(scope string, chat NewChat) ([]uint64, error) {
+	return call[[]uint64](d, "remember_chat", struct {
+		scoped
+		NewChat
+	}{scoped{scope}, chat})
+}
+
+// Prompt writes the question and the results as one prompt for a language model.
+func (d *DB) Prompt(question string, hits []Recalled) (string, error) {
+	if hits == nil {
+		hits = []Recalled{}
+	}
+	return call[string](d, "prompt", map[string]any{"question": question, "hits": hits})
 }
 
 func (d *DB) Link(scope string, l NewLink) (uint64, error) {
