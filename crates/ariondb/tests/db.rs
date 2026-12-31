@@ -284,3 +284,72 @@ fn nothing_leaks_after_forget_returns() {
         });
     }
 }
+
+/// A tiny embedding server: money words point one way, everything else the other.
+fn embedding_server() -> (String, std::sync::mpsc::Receiver<serde_json::Value>) {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/v1/", l.local_addr().unwrap());
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for c in l.incoming() {
+            let mut c = BufReader::new(c.unwrap());
+            let (mut len, mut auth, mut line) = (0, false, String::new());
+            while c.read_line(&mut line).unwrap() > 2 {
+                let h = line.to_lowercase();
+                len = h.strip_prefix("content-length:").map_or(len, |v| v.trim().parse().unwrap());
+                auth |= h.trim() == "authorization: bearer sesame";
+                line.clear();
+            }
+            let mut body = vec![0; len];
+            c.read_exact(&mut body).unwrap();
+            let req: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            let vectors = req["input"].as_array().unwrap().iter().enumerate().map(|(i, t)| {
+                let money = ["refund", "money"].iter().any(|w| t.as_str().unwrap().contains(w));
+                serde_json::json!({"index": i, "embedding": if money { [1.0, 0.1] } else { [0.1, 1.0] }})
+            });
+            // Reversed on purpose: the index decides the order, not the position.
+            let (status, out) = match req["model"].as_str().unwrap() {
+                "good" if auth => ("200 OK", serde_json::json!({"data": vectors.rev().collect::<Vec<_>>()})),
+                "short" => ("200 OK", serde_json::json!({"data": []})),
+                _ => ("401 Unauthorized", serde_json::json!({"error": {"message": "bad key"}})),
+            };
+            let _ = tx.send(req);
+            let out = out.to_string();
+            write!(c.get_mut(), "HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{out}", out.len()).unwrap();
+        }
+    });
+    (url, rx)
+}
+
+#[test]
+fn embedder_makes_vectors_for_memories_and_questions() {
+    let (url, seen) = embedding_server();
+    let d = tempfile::tempdir().unwrap();
+    let with = |model: &str| {
+        let e = Embedder { url: url.clone(), model: model.into(), key: Some("sesame".into()) };
+        assert!(!format!("{e:?}").contains("sesame"));
+        Db::open_with(d.path(), "pw", Options { embedder: Some(e), ..fast() })
+    };
+    let db = with("good").unwrap();
+    let mut items: Vec<_> = (0..70).map(|i| NewMemory::new(format!("note {i}"))).collect();
+    items[66] = NewMemory::new("refund approved");
+    db.remember_many("s", items).unwrap();
+    assert_eq!(seen.try_iter().map(|r| r["input"].as_array().unwrap().len()).collect::<Vec<_>>(), [64, 6]);
+    // No word in common: only the vector can find it.
+    let r = db.recall("s", Query { k: 1, ..Query::new("money back?", "s") }).unwrap();
+    assert_eq!((texts(&r), r[0].why.keyword_rank), (vec!["refund approved"], None));
+    seen.try_iter().for_each(drop);
+    db.recall("s", Query { vector: Some(vec![1.0, 0.0]), ..Query::new("x", "s") }).unwrap();
+    assert_eq!(seen.try_iter().count(), 0, "a given vector is used as it is");
+    drop(db);
+    for (model, message) in [("bad", "401 Unauthorized: bad key"), ("short", "too few")] {
+        let db = with(model).unwrap();
+        let e = db.remember("new", NewMemory::new("text")).unwrap_err();
+        assert!(e.code() == "embedding" && e.to_string().contains(message), "{e}");
+        assert_eq!(db.scopes(), ["s"], "a failed write leaves nothing behind");
+    }
+    let bad = Options { embedder: Some(Embedder { url: "localhost".into(), model: "m".into(), key: None }), ..fast() };
+    assert_eq!(Db::open_with(d.path().join("x"), "pw", bad).err().unwrap().code(), "invalid");
+    assert!(!holds(d.path(), "sesame"));
+}
