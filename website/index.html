@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ArionDB: memory for AI agents, inside your app</title>
+<meta name="description" content="An embedded, encrypted memory database for AI agents. No server and no account. Use it from Python, TypeScript, Go and Rust.">
+<meta name="theme-color" content="#0b0807">
+<link rel="canonical" href="https://ariondb.vercel.app/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://ariondb.vercel.app/">
+<meta property="og:title" content="ArionDB: memory for AI agents, inside your app">
+<meta property="og:description" content="Remembers what your agent learns about each user. No server, no account, just an encrypted folder you own.">
+<meta property="og:image" content="https://ariondb.vercel.app/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="ArionDB: memory for AI agents, inside your app, beside a web of connected memories">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/pixel.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script>document.documentElement.classList.add("js")</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="#" aria-label="ArionDB home">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3 30 10 16 17 2 10Z"/><path d="m2 16 14 7 14-7v3.5L16 26.5 2 19.5Z" opacity=".6"/></svg>
+      ArionDB
+    </a>
+    <nav aria-label="Main">
+      <a href="#how">How it works</a>
+      <a href="#uses">Examples</a>
+      <a href="#compare">Compare</a>
+      <a href="https://github.com/ishyverma/ariondb/tree/main/docs">Docs</a>
+    </nav>
+    <div class="ends">
+      <a class="github" href="https://github.com/ishyverma/ariondb"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .2a8 8 0 0 0-2.5 15.6c.4 0 .5-.2.5-.4v-1.4c-2.2.5-2.7-1-2.7-1-.4-.9-.9-1.2-.9-1.2-.7-.5.1-.5.1-.5.8.1 1.2.8 1.2.8.7 1.3 1.9.9 2.3.7.1-.5.3-.9.5-1.1-1.8-.2-3.6-.9-3.6-4 0-.9.3-1.6.8-2.1-.1-.2-.4-1 .1-2.1 0 0 .7-.2 2.2.8a7.5 7.5 0 0 1 4 0c1.5-1 2.2-.8 2.2-.8.4 1.1.2 1.9.1 2.1.5.6.8 1.3.8 2.1 0 3.1-1.9 3.7-3.7 3.9.3.3.6.8.6 1.5v2.2c0 .2.1.5.6.4A8 8 0 0 0 8 .2"/></svg>GitHub</a>
+      <a class="button small" href="#start">Get started</a>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+<section class="hero screen">
+<div class="window wrap">
+  <div class="pitch">
+    <h1><span>Memory for</span> <span>AI agents,</span> <span>inside your app</span></h1>
+    <p>ArionDB remembers what your agent learns about each user. No server, no account, just an encrypted folder you own.</p>
+    <div class="actions">
+      <a class="button" href="#start">Get started</a>
+    </div>
+    <div class="setup">
+      <button class="command" type="button"><i></i><b>Copy setup prompt</b> <em>for your agent</em>
+        <span class="copy-icon" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M5.5 5.5h8v8h-8zM10.5 5.5v-3h-8v8h3"/></svg><svg viewBox="0 0 16 16"><path d="m3 8.5 3.5 3.5L13 4.5"/></svg></span></button>
+      <button class="more" type="button" aria-expanded="false" aria-controls="open-in" aria-label="More ways to use the prompt"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 6 5 5 5-5"/></svg></button>
+      <div class="menu-box" id="open-in">
+        <a data-ask="https://claude.ai/new?q=" href="https://claude.ai/new" target="_blank" rel="noopener">Open in Claude <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a>
+        <a data-ask="https://chatgpt.com/?q=" href="https://chatgpt.com/" target="_blank" rel="noopener">Open in ChatGPT <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a>
+        <hr>
+        <a class="quiet" href="https://github.com/ishyverma/ariondb/blob/main/docs/QUICKSTART.md" target="_blank" rel="noopener">See what it does <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a>
+      </div>
+      <span class="sr" role="status" id="copied"></span>
+      <script type="text/plain" id="prompt">Add ArionDB to this project as the memory of our agent.
+
+1. Read https://github.com/ishyverma/ariondb: README.md, then docs/CONCEPTS.md.
+2. Packages are not published yet. Clone the repository and run scripts/test-bindings.sh to build it.
+3. Open one database. Read its passphrase from an environment variable, never from the code.
+4. Put shared knowledge in one scope with readers ["*"], and each user's memories in a scope of their own.
+5. Take the user's identity from the signed-in session and pass it as principals on every recall.
+6. Show me your plan before you change any files.</script>
+    </div>
+  </div>
+  <div class="space" id="space">
+    <div class="stage">
+      <canvas role="img" aria-label="A slowly turning cloud of connected memories. A search follows its links to one of them."></canvas>
+      <div class="tip" aria-hidden="true"><b></b><small></small></div>
+    </div>
+  </div>
+</div>
+</section>
+
+<section class="block" id="how">
+  <div class="wrap">
+    <h2 class="rise">Why not just search?</h2>
+    <p class="lead rise">Search finds text that looks similar. An agent needs more than that.</p>
+    <ul class="three rise">
+      <li><b>Facts change.</b> A correction replaces the old fact, and you can still look back.</li>
+      <li><b>Facts connect.</b> Ask about Maya and find a note about her manager.</li>
+      <li><b>Facts are private.</b> Every read says who is asking, or it is refused.</li>
+    </ul>
+
+    <div class="panel rise">
+      <h3>When your agent asks</h3>
+      <div class="flow">
+        <div class="node">Your agent<small>one question</small></div>
+        <i class="arrow" style="--d:0s"></i>
+        <div class="node">Who and when<small>only facts this person may see, at this moment</small></div>
+        <i class="arrow" style="--d:.8s"></i>
+        <div class="stack">
+          <div class="node dash">Meaning<small>vectors, with a model you choose</small></div>
+          <div class="node dash">Words<small>names, codes and exact terms</small></div>
+          <div class="node dash">Relationships<small>steps through the graph</small></div>
+        </div>
+        <i class="arrow" style="--d:1.6s"></i>
+        <div class="node lit">One ranked list<small>each result says why it is there</small></div>
+      </div>
+    </div>
+    <div class="panel rise">
+      <h3>When your agent remembers</h3>
+      <div class="flow save">
+        <div class="node lit">Encrypt<small>with this user’s own key</small></div>
+        <i class="arrow" style="--d:0s"></i>
+        <div class="node">Write-ahead log<small>on disk before it counts as saved</small></div>
+        <i class="arrow" style="--d:.8s"></i>
+        <div class="node">In memory<small>ready to recall at once</small></div>
+        <i class="arrow" style="--d:1.6s"></i>
+        <div class="node">Sorted files<small>merged in the background</small></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="block" id="uses">
+  <div class="wrap">
+    <h2 class="rise">What you can build</h2>
+    <p class="lead rise">Pick an agent. These are ArionDB’s real answers.</p>
+    <div class="cases rise">
+      <div class="menu" role="tablist" aria-label="Examples" aria-orientation="vertical"></div>
+      <div class="case" role="tabpanel" id="case" tabindex="0">
+        <div class="map"></div>
+        <div class="ask"><p class="tag">Ask</p><p class="q"></p><ol class="steps"></ol></div>
+        <div class="found"><p class="tag">ArionDB returns</p><ul></ul></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="block" id="speed">
+  <div class="wrap">
+    <h2 class="rise">A full recall in a quarter of a millisecond</h2>
+    <p class="lead rise">Typical times over 20,000 memories on an Apple M3, with encryption on. The time of an embedding model is not included.</p>
+  </div>
+  <div class="cells">
+    <div class="wrap">
+      <a href="https://github.com/ishyverma/ariondb/blob/main/benchmarks/README.md"><b>0.24<i>ms</i></b><span>Full recall</span></a>
+      <a href="https://github.com/ishyverma/ariondb/blob/main/benchmarks/README.md"><b>0.015<i>ms</i></b><span>Two steps through the graph</span></a>
+      <a href="https://github.com/ishyverma/ariondb/blob/main/benchmarks/README.md"><b>3.1<i>ms</i></b><span>One save, flushed to disk</span></a>
+    </div>
+  </div>
+  <div class="wrap">
+    <figure class="panel chart rise">
+      <figcaption><h3>40 times the memories, twice the time</h3><p>Recall time as one user’s memories grow.</p></figcaption>
+      <div class="plot"></div>
+      <p class="note">Made-up data, called from Python with shorter vectors than the figures above. This shows speed, not how good the answers are.</p>
+    </figure>
+  </div>
+</section>
+
+<section class="block" id="compare">
+  <div class="wrap">
+    <h2 class="rise">How it compares</h2>
+    <div class="panel versus rise">
+      <div class="pill" role="tablist" aria-label="Compare with"></div>
+      <div id="versus" role="tabpanel" tabindex="0"></div>
+    </div>
+  </div>
+</section>
+
+<section class="block" id="forget">
+  <div class="wrap forget">
+    <div>
+      <h2>Forgetting you can check</h2>
+      <p class="lead">Each user has their own key. Forget the user, and the key is destroyed. What is left is noise, and you keep a receipt.</p>
+      <button class="button plain" type="button" id="forget-button">Forget this customer</button>
+      <p class="fine">Copies made earlier, such as backups, still hold the old key. <a href="https://github.com/ishyverma/ariondb/blob/main/docs/SECURITY.md">Read what a receipt proves</a></p>
+    </div>
+    <div class="vault">
+      <h3>user_4821</h3>
+      <ul class="facts"></ul>
+      <dl class="receipt"></dl>
+      <p class="sr" aria-live="polite" id="forget-status"></p>
+    </div>
+  </div>
+</section>
+
+<section class="screen" id="start">
+  <div class="window wrap">
+    <h2>Try it on your machine</h2>
+    <p class="lead">Packages are not published yet, so you build it once. ArionDB is experimental, with no outside security review.</p>
+    <div class="editor">
+      <div class="langs" role="tablist" aria-label="Code"><i></i></div>
+      <button class="copy" type="button" data-copy="#snippet" aria-label="Copy this code"><span class="copy-icon" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M5.5 5.5h8v8h-8zM10.5 5.5v-3h-8v8h3"/></svg><svg viewBox="0 0 16 16"><path d="m3 8.5 3.5 3.5L13 4.5"/></svg></span></button>
+      <pre id="snippet" role="tabpanel" tabindex="0"><code></code></pre>
+    </div>
+    <span class="sr" role="status" id="code-copied"></span>
+    <a class="more-link" href="https://github.com/ishyverma/ariondb/blob/main/docs/QUICKSTART.md">Read the quickstart</a>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>ArionDB is open source under the MIT licence.</p>
+    <p>Design and ideas inspired by <a href="https://hydradb.com">HydraDB</a>, with thanks. Not affiliated with or endorsed by HydraDB.</p>
+  </div>
+</footer>
+<script src="vendor/lenis.min.js"></script>
+<script src="vendor/faulty-terminal.js"></script>
+<script src="data.js"></script>
+<script src="speed.js"></script>
+<script src="graph.js"></script>
+<script src="space.js"></script>
+<script src="main.js"></script>
+</body>
+</html>
