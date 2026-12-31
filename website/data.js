@@ -46,97 +46,91 @@ window.ARION = {
    ]
   }
  ],
- "asks": [
-  {
-   "question": "Can Maya get a refund?",
-   "hits": [
-    {
-     "scope": "maya",
-     "text": "Maya asked for a refund on 30 September.",
-     "words": 1,
-     "path": [
-      "Maya"
-     ]
-    },
-    {
-     "scope": "company_docs",
-     "text": "Refunds\n\nRefunds are available within 30 days. Annual plans are refunded pro rata.",
-     "words": 2,
-     "path": [
-      "Refunds"
-     ]
-    }
-   ]
-  },
-  {
-   "question": "What does E42 mean?",
-   "hits": [
-    {
-     "scope": "company_docs",
-     "text": "Error E42\n\nThe ledger is locked. Restart the ledger worker.",
-     "words": 1,
-     "path": [
-      "Ledger"
-     ]
-    }
-   ]
-  },
-  {
-   "question": "Can Maya's manager approve this?",
-   "hits": [
-    {
-     "scope": "maya",
-     "text": "Maya asked for a refund on 30 September.",
-     "words": 1,
-     "path": [
-      "Maya"
-     ]
-    },
-    {
-     "scope": "maya",
-     "text": "Priya: away until Monday.",
-     "words": null,
-     "path": [
-      "Maya",
-      "reports_to",
-      "Priya"
-     ]
-    }
-   ]
-  }
- ],
- "people": [
-  {
-   "name": "Sam, engineer",
-   "principals": [
-    "sam"
-   ],
-   "files": [
-    "handbook.md"
-   ],
-   "hits": []
-  },
-  {
-   "name": "Hana, HR",
-   "principals": [
-    "hana",
-    "group:hr"
-   ],
-   "files": [
-    "handbook.md",
-    "salaries.csv"
-   ],
-   "hits": [
-    "role: Engineer; band: L4\n\nrole: Manager; band: M1"
-   ]
-  }
- ],
+ "cases": {
+  "support": [
+   {
+    "scope": "maya",
+    "text": "Maya asked for a $900 refund.",
+    "words": 1,
+    "path": [
+     "Maya"
+    ]
+   },
+   {
+    "scope": "help",
+    "text": "Refunds\n\nRefunds over $500 need a manager.",
+    "words": 2,
+    "path": [
+     "Refunds"
+    ]
+   },
+   {
+    "scope": "maya",
+    "text": "Priya: away until Monday.",
+    "words": null,
+    "path": [
+     "Maya",
+     "reports_to",
+     "Priya"
+    ]
+   }
+  ],
+  "assistant": [
+   {
+    "scope": "sam",
+    "text": "Sam's office is in King's Cross.",
+    "words": 1,
+    "path": [
+     "Sam"
+    ]
+   }
+  ],
+  "assistant_then": [
+   {
+    "scope": "sam",
+    "text": "Sam's office is in Shoreditch.",
+    "words": 1,
+    "path": [
+     "Sam"
+    ]
+   }
+  ],
+  "code": [
+   {
+    "scope": "code",
+    "text": "Error E42\n\nThe ledger is locked. Restart its worker.",
+    "words": 1,
+    "path": [
+     "Ledger"
+    ]
+   },
+   {
+    "scope": "code",
+    "text": "On call this week: Priya.",
+    "words": null,
+    "path": [
+     "Ledger",
+     "<-owns",
+     "Payments team"
+    ]
+   }
+  ],
+  "hr": [
+   {
+    "scope": "team",
+    "text": "role: Manager; band: M1",
+    "words": 1,
+    "path": []
+   }
+  ],
+  "not_hr": []
+ },
  "receipt": {
-  "audit_hash": "61c58bee3bbb0b29ab5890f21f2cf681f9465ae0344bcd8ff4d269e02a0b38f6",
-  "audit_index": 33,
-  "commitment": "8f7ce7be024f44c21becc51b8ff52d370b845f633767dc0e43be5bbb5a9391c3",
-  "forgotten_at": 1798703042073,
-  "nonce": "b62fb339032b4a0668e6799f6abbe8a22c9f9b5a5bd9d29b6aceee4676b86993",
+  "audit_hash": "4341bc2b263b0760c520bc3079fde50180f5518f52e2e82f5f8943cad3eb82a0",
+  "audit_index": 35,
+  "commitment": "dd333628e06216f901db15d4f34242b800c1a01e66f0e37d7f9d1bdefac79ee4",
+  "forgotten_at": 1798703235774,
+  "nonce": "f541dde4ce3aadb4cbc29f3784d06d86942b3e9f5e020c6281046146c5d82fc8",
   "scope_id": 1
  },
  "gone": "scope_not_found",

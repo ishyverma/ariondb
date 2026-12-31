@@ -38,28 +38,35 @@ with tempfile.TemporaryDirectory() as d, ariondb.open(f"{d}/page.arion", "a long
                      "known": sorted((h["memory"]["id"] - 1 for h in known), reverse=True)})
     out["days"] = days
 
-    # Questions over shared knowledge and one person's memories.
-    def doc(name, text, **kw):
-        db.add_document("company_docs", name, text, readers=["*"], **kw)
+    # Use cases. `found` is what recall returned, in order.
+    def ask(scopes, question, who, **kw):
+        return slim(db.recall(scopes, question, principals=who, **kw))
 
-    doc("refunds.md", "# Refunds\n\nRefunds are available within 30 days. Annual plans are refunded pro rata.", entities=["Refunds"])
-    doc("runbook.md", "# Error E42\n\nThe ledger is locked. Restart the ledger worker.", entities=["Ledger"])
-    db.remember("maya", "Maya asked for a refund on 30 September.", entities=["Maya", "Refunds"])
+    db.add_document("help", "refunds.md", "# Refunds\n\nRefunds over $500 need a manager.", readers=["*"], entities=["Refunds"])
+    db.remember("maya", "Maya asked for a $900 refund.", entities=["Maya", "Refunds"])
     db.remember("maya", "Priya: away until Monday.", entities=["Priya"])
     db.link("maya", "Maya", "reports_to", "Priya", exclusive=True)
-    out["asks"] = []
-    for q, kw in [("Can Maya get a refund?", {"k": 2}), ("What does E42 mean?", {"k": 1}), ("Can Maya's manager approve this?", {"k": 2})]:
-        out["asks"].append({"question": q, "hits": slim(db.recall(["company_docs", "maya"], q, principals=["maya"], **kw))})
 
-    # The same question from two people.
-    db.add_document("team", "handbook.md", "# On call\n\nThe on-call engineer changes every Monday.", readers=["*"])
+    was = db.remember("sam", "Sam's office is in Shoreditch.", entities=["Sam"])
+    then = moment()
+    db.remember("sam", "Sam's office is in King's Cross.", entities=["Sam"], replaces=was)
+
+    db.add_document("code", "runbook.md", "# Error E42\n\nThe ledger is locked. Restart its worker.", readers=["*"], entities=["Ledger"])
+    db.link("code", "Payments team", "owns", "Ledger", readers=["*"])
+    db.remember("code", "On call this week: Priya.", readers=["*"], entities=["Payments team"])
+
     f = Path(d) / "salaries.csv"
-    f.write_text("role,band\nEngineer,L4\nManager,M1\n")
+    f.write_text("role,band\nManager,M1\n")
     db.add_file("team", f, name="salaries.csv", readers=["group:hr"])
-    out["people"] = []
-    for name, who in [("Sam, engineer", ["sam"]), ("Hana, HR", ["hana", "group:hr"])]:
-        out["people"].append({"name": name, "principals": who, "files": [x["name"] for x in db.documents("team", principals=who)],
-                              "hits": [h["text"] for h in slim(db.recall("team", "Which band is a manager in?", principals=who))]})
+
+    out["cases"] = {
+        "support": ask(["help", "maya"], "Who can approve Maya's refund?", ["maya"], k=3),
+        "assistant": ask("sam", "Where is Sam's office?", ["sam"]),
+        "assistant_then": ask("sam", "Where is Sam's office?", ["sam"], as_of=then),
+        "code": ask("code", "What does E42 mean?", ["dev"]),
+        "hr": ask("team", "Which band is a manager in?", ["hana", "group:hr"]),
+        "not_hr": ask("team", "Which band is a manager in?", ["sam"]),
+    }
 
     receipt = db.forget_scope("user_4821")
     assert db.verify_receipt(receipt, "user_4821")

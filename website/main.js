@@ -1,131 +1,352 @@
 (() => {
-  const data = window.ARION;
+  const data = window.ARION, speed = window.ARION_SPEED;
   const $ = (q, el = document) => el.querySelector(q);
+  const $$ = (q, el = document) => [...el.querySelectorAll(q)];
   // Builds an element. Text is always set as text, never as HTML.
   const el = (tag, props = {}, ...kids) => {
     const e = Object.assign(document.createElement(tag), props);
     e.append(...kids);
     return e;
   };
-  const still = matchMedia("(prefers-reduced-motion: reduce)");
+  const svg = (tag, attrs, text = "") => {
+    const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+    e.textContent = text;
+    return e;
+  };
+  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let paused = calm;
 
-  /** Buttons of which exactly one is pressed. */
-  function choices(box, names, pick, start) {
-    const all = names.map((name, i) => {
-      const b = el("button", { type: "button", textContent: name });
-      b.onclick = () => set(i);
-      return b;
-    });
-    box.append(...all);
-    function set(i) {
-      all.forEach((b, n) => b.setAttribute("aria-pressed", n === i));
-      pick(i);
-    }
-    set(start);
-  }
-
-  /** Tabs with arrow keys, as the ARIA pattern asks. */
-  function tabs(box, panel, names, pick) {
-    const all = names.map((name, i) => {
-      const b = el("button", { type: "button", textContent: name, id: `${panel.id}-${i}` });
+  /** Tabs with arrow keys, as the ARIA pattern asks. Returns a function that selects one. */
+  function tabs(box, panel, buttons, pick) {
+    buttons.forEach((b, i) => {
+      b.type = "button";
+      b.id = `${panel.id}-${i}`;
       b.setAttribute("role", "tab");
       b.setAttribute("aria-controls", panel.id);
-      b.onclick = () => set(i);
+      b.onclick = () => set(i, true);
       b.onkeydown = (e) => {
         const by = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
-        const to = by ? (i + by + all.length) % all.length : { Home: 0, End: all.length - 1 }[e.key];
+        const to = by ? (i + by + buttons.length) % buttons.length : { Home: 0, End: buttons.length - 1 }[e.key];
         if (to === undefined) return;
         e.preventDefault();
-        set(to);
-        all[to].focus();
+        set(to, true);
+        buttons[to].focus();
       };
-      return b;
     });
-    box.append(...all);
-    function set(i) {
-      all.forEach((b, n) => {
+    box.append(...buttons);
+    function set(i, byUser = false) {
+      buttons.forEach((b, n) => {
         b.setAttribute("aria-selected", n === i);
         b.tabIndex = n === i ? 0 : -1;
       });
-      panel.setAttribute("aria-labelledby", all[i].id);
-      pick(i);
+      panel.setAttribute("aria-labelledby", buttons[i].id);
+      pick(i, byUser);
     }
-    set(0);
+    return set;
   }
 
-  // The stack of memories.
+  // Parts appear once, when they first come into view.
+  const watch = new IntersectionObserver((all) => all.forEach((e) => {
+    if (!e.isIntersecting) return;
+    e.target.classList.add("seen");
+    watch.unobserve(e.target);
+  }), { rootMargin: "0px 0px -12% 0px" });
+  $$(".rise").forEach((e) => watch.observe(e));
+
+  // Moving dots rest while they are off screen.
+  const arrows = new IntersectionObserver((all) => all.forEach((e) => e.target.classList.toggle("off", !e.isIntersecting)));
+  $$(".arrow").forEach((a) => arrows.observe(a));
+
+  // The menu shows which part of the page you are in.
+  const marks = new Map($$(".top nav a[href^='#']").map((a) => [$(a.hash), a]));
+  const spy = new IntersectionObserver((all) => all.forEach((e) => {
+    const a = marks.get(e.target);
+    if (e.isIntersecting) a.setAttribute("aria-current", "true");
+    else a.removeAttribute("aria-current");
+  }), { rootMargin: "-45% 0px -55% 0px" });
+  marks.forEach((_, s) => spy.observe(s));
+
+  // The graph at the top. It walks through the week once, then waits for the visitor.
+  const hero = $("#space"), space = window.memorySpace(hero, data.days);
   {
-    const root = $("#stack"), svg = $("svg", root), list = $(".labels", root);
-    const GAP = 58, HIGH = 400, top = (i) => 306 - i * GAP;
-    const plates = data.days.map((d, i) => {
-      const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
-      const y = top(i);
-      g.innerHTML =
-        `<path class="l" d="M10 ${y}l160 76v14l-160-76z"/><path class="r" d="M330 ${y}l-160 76v14l160-76z"/>` +
-        `<path class="t" d="M170 ${y - 76}l160 76-160 76-160-76z"/>`;
-      svg.append(g);
-      const label = el("li", {}, el("span", { textContent: d.day }), el("b", { textContent: d.text }));
-      label.style.top = `${((y + 8) / HIGH) * 100}%`;
-      return [g, label];
+    const names = { Mon: "Monday", Tue: "Tuesday", Wed: "Wednesday", Thu: "Thursday", Fri: "Friday" };
+    const buttons = data.days.map((d, i) => {
+      const b = el("button", { type: "button", textContent: d.day });
+      b.onclick = () => {
+        clearInterval(tour);
+        show(i);
+        const known = d.known.map((k) => data.days[k].text).join("; ");
+        $(".sr", hero).textContent = `On ${names[d.day]} the agent knew: ${known}.`;
+      };
+      return b;
     });
-    // Newest first in the picture, oldest first for reading.
-    list.append(...plates.map((p) => p[1]));
-    const long = { Mon: "Monday", Tue: "Tuesday", Wed: "Wednesday", Thu: "Thursday", Fri: "Friday" };
-    choices($(".choices", root), data.days.map((d) => d.day), (now) => {
-      const known = data.days[now].known;
-      plates.forEach(([g, label], i) => {
-        const state = i > now ? "later" : known.includes(i) ? "" : "old";
-        g.setAttribute("class", `plate ${state}`);
-        label.className = state;
-        label.toggleAttribute("aria-hidden", i > now);
-      });
-      $(".sr", root).textContent = `On ${long[data.days[now].day]} the agent knew: ${known.map((i) => data.days[i].text).join("; ")}.`;
-    }, data.days.length - 1);
+    $(".choices", hero).append(...buttons);
+    const show = (i) => {
+      buttons.forEach((b, n) => b.setAttribute("aria-pressed", n === i));
+      space.show(i);
+    };
+    let day = calm ? data.days.length - 1 : 0, tour = 0;
+    show(day);
+    if (!calm) tour = setInterval(() => {
+      if (paused || document.hidden) return;
+      show(++day);
+      if (day === data.days.length - 1) clearInterval(tour);
+    }, 1500);
+    const pause = $(".pause", hero);
+    pause.hidden = calm;
+    pause.onclick = () => {
+      paused = !paused;
+      pause.textContent = paused ? "Play motion" : "Pause motion";
+      document.documentElement.classList.toggle("still", paused);
+      space.pause(paused);
+      player.pause(paused);
+    };
   }
 
-  // Questions and the reasons for each answer.
-  tabs($(".tabs"), $("#answer"), data.asks.map((a) => a.question), (i) => {
-    $("#answer").replaceChildren(el("ul", {}, ...data.asks[i].hits.map((h) => {
-      const why = el("p", { className: "why" });
-      if (h.words) why.append(el("b", { textContent: "Same words" }));
-      if (h.path.length > 1) why.append(el("b", { textContent: "Connected" }), el("i", { textContent: h.path.join(" ").replaceAll("_", " ") }));
-      why.append(el("span", {}, "from ", el("code", { textContent: h.scope })));
-      return el("li", {}, el("p", { className: "fact", textContent: h.text.replace("\n\n", ": ") }), why);
-    })));
-  });
+  // Use cases. Each one plays its three steps, then shows what ArionDB returned.
+  const c = data.cases;
+  const why = (h) => (h.path.length > 1 ? readPath(h.path) : h.words ? "same words" : "");
+  /** ["Ledger", "<-owns", "Payments team"] reads "Payments team owns Ledger". */
+  const readPath = ([a, rel, b]) => (rel.startsWith("<-") ? [b, rel.slice(2), a] : [a, rel, b]).join(" ").replaceAll("_", " ");
+  const lines = (hits) => hits.map((h) => [h.text.replace("\n\n", ": "), why(h)]);
+  const cases = [
+    {
+      name: "Support agent", about: "One help center, and a history for each customer",
+      question: "Who can approve Maya’s refund?",
+      things: { maya: ["Maya", 20, 26], priya: ["Priya", 80, 26], refund: ["$900 refund", 20, 76], policy: ["Refund policy", 80, 76] },
+      ties: [["maya", "refund", "asked for"], ["refund", "policy", "same topic"], ["maya", "priya", "reports to"]],
+      steps: [
+        ["Words", "“Maya” and “refund” match her request and the policy", ["maya", "refund", "policy"], [0, 1]],
+        ["Relationships", "Maya reports to Priya, so a note about Priya counts too", ["priya"], [2]],
+        ["Merge", "One list from the help center and Maya’s own memory", [], []],
+      ],
+      found: lines(c.support),
+    },
+    {
+      name: "Personal assistant", about: "Remembers one person as things change",
+      question: "Where is Sam’s office?",
+      things: { sam: ["Sam’s office", 22, 50], old: ["Shoreditch", 76, 24], now: ["King’s Cross", 76, 76] },
+      ties: [["sam", "old", "before"], ["sam", "now", "now"]],
+      steps: [
+        ["Words", "Two memories mention Sam’s office", ["sam", "old", "now"], [0]],
+        ["Time", "The newer one replaced the older one", [], [1], ["old"]],
+        ["Answer", "Today’s fact comes back. The old one stays in history", [], []],
+      ],
+      found: [...c.assistant.map((h) => [h.text, "asked today"]), ...c.assistant_then.map((h) => [h.text, "asked about an earlier date"])],
+    },
+    {
+      name: "Coding agent", about: "Keeps a project’s runbooks and owners",
+      question: "What does E42 mean?",
+      things: { e42: ["Error E42", 18, 26], ledger: ["Ledger", 50, 74], team: ["Payments team", 82, 26], call: ["On call: Priya", 82, 80] },
+      ties: [["e42", "ledger", "about"], ["team", "ledger", "owns"], ["team", "call", "about"]],
+      steps: [
+        ["Words", "The code E42 matches one runbook exactly", ["e42", "ledger"], [0]],
+        ["Relationships", "The runbook is about the ledger, which the Payments team owns", ["team", "call"], [1, 2]],
+        ["Merge", "The fix, and who to call if it fails", [], []],
+      ],
+      found: lines(c.code),
+    },
+    {
+      name: "Team search", about: "Everyone sees only what they may",
+      question: "Which band is a manager in?",
+      things: { hana: ["Hana, HR", 20, 26], sam: ["Sam, engineer", 20, 76], file: ["salaries.csv", 78, 50] },
+      ties: [["hana", "file", "may read"], ["sam", "file", "may not read"]],
+      steps: [
+        ["Who is asking", "Hana is in the group that may read the file", ["hana", "file"], [0]],
+        ["Same question", "Sam asks too, but is not in that group", ["sam"], []],
+        ["Answer", "The file is left out for Sam, as if it did not exist", [], []],
+      ],
+      found: [...c.hr.map((h) => [h.text, "for Hana"]), [c.not_hr.length ? c.not_hr[0].text : "Nothing", "for Sam"]],
+    },
+  ];
+  const player = (() => {
+    const panel = $("#case"), map = $(".map", panel), found = $(".found", panel), STEP = 2400;
+    let playing = null, stopped = paused, seen = false, chosen = false, current = 0, restart = null;
 
-  // Two people, one question.
-  choices($(".switch .choices"), data.people.map((p) => p.name), (i) => {
-    const p = data.people[i];
-    const rows = p.hits.flatMap((h) => h.split("\n\n"));
-    $(".desk").replaceChildren(
-      el("p", { className: "q", textContent: "Which band is a manager in?" }),
-      el("div", { className: "a" }, ...(rows.length ? rows.map((r) => el("p", { textContent: r })) : [el("p", { textContent: "No results" })])),
-      el("div", { className: "files" }, "Files this person can see", el("ul", {}, ...p.files.map((f) => el("li", {}, el("code", { textContent: f }))))),
-    );
-  }, 0);
+    /** Right-angled line from one box to another, in pixels so that it can be drawn at an even pace. */
+    const line = (...ends) => {
+      const [[x1, y1], [x2, y2]] = ends.map(([, x, y]) => [(x / 100) * map.clientWidth, (y / 100) * map.clientHeight]);
+      return (x1 === x2 ? `M${x1} ${y1}V${y2}` : y1 === y2 ? `M${x1} ${y1}H${x2}` : `M${x1} ${y1}H${(x1 + x2) / 2}V${y2}H${x2}`);
+    };
+    let trace = () => {};
+    function build(i) {
+      const k = cases[i];
+      const art = svg("svg", { "aria-hidden": "true" });
+      const go = k.ties.map(([a, b]) => {
+        const on = svg("path", { class: "go", pathLength: 1 }), under = svg("path", { class: "bg" });
+        art.append(under, on);
+        on.trace = () => [on, under].forEach((p) => p.setAttribute("d", line(k.things[a], k.things[b])));
+        return on;
+      });
+      trace = () => go.forEach((p) => p.trace());
+      trace();
+      const rels = k.ties.map(([a, b, text]) => {
+        const [, x1, y1] = k.things[a], [, x2, y2] = k.things[b];
+        const r = el("span", { className: "rel", textContent: text });
+        r.style.left = `${(x1 + x2) / 2}%`;
+        r.style.top = `${(y1 + y2) / 2}%`;
+        return r;
+      });
+      const things = Object.fromEntries(Object.entries(k.things).map(([id, [text, x, y]]) => {
+        const t = el("span", { className: "thing", textContent: text });
+        t.style.left = `${x}%`;
+        t.style.top = `${y}%`;
+        return [id, t];
+      }));
+      map.replaceChildren(art, ...rels, ...Object.values(things));
+      $(".q", panel).textContent = k.question;
+      const steps = k.steps.map(([name, text]) => el("li", {}, el("div", { className: "bar" }), el("b", { textContent: name }), text));
+      $(".steps", panel).replaceChildren(...steps);
+      found.classList.remove("on");
+      $("ul", found).replaceChildren(...k.found.map(([text, note]) => el("li", {}, text, el("span", { textContent: note }))));
+      return (n) => {
+        const [, , boxes, paths, faded = []] = k.steps[n];
+        steps[n].classList.add("on");
+        boxes.forEach((id) => things[id].classList.add("on"));
+        paths.forEach((p) => go[p].classList.add("on"));
+        faded.forEach((id) => things[id].classList.replace("on", "off"));
+        if (n === k.steps.length - 1) found.classList.add("on");
+        return steps[n].firstChild;
+      };
+    }
+    function play(i) {
+      playing?.cancel();
+      playing = null;
+      current = i;
+      const light = build(i), count = cases[i].steps.length;
+      getComputedStyle(map).height; // so that the first lines are drawn, not just shown
+      if (stopped) {
+        for (let n = 0; n < count; n++) light(n).style.setProperty("--p", 1);
+        return;
+      }
+      const next = (n) => {
+        if (n === count) {
+          if (!chosen) playing = after(2600, () => select((i + 1) % cases.length));
+          return;
+        }
+        const bar = light(n);
+        playing = bar.animate({ transform: ["scaleX(0)", "scaleX(1)"] }, { duration: STEP, pseudoElement: "::after" });
+        playing.onfinish = () => {
+          bar.style.setProperty("--p", 1);
+          next(n + 1);
+        };
+        if (!seen) playing.pause();
+      };
+      restart = null;
+      if (seen) next(0);
+      else restart = () => next(0);
+    }
+    /** A timer that can be paused like an animation. */
+    const after = (ms, f) => {
+      const a = panel.animate({}, { duration: ms });
+      a.onfinish = f;
+      return a;
+    };
+    const select = tabs($(".menu"), panel, cases.map((k) => el("button", {}, k.name, el("small", { textContent: k.about }))), (i, byUser) => {
+      chosen ||= byUser;
+      play(i);
+    });
+    select(0);
+    new ResizeObserver(() => trace()).observe(map);
+    new IntersectionObserver(([e]) => {
+      seen = e.isIntersecting;
+      if (seen && restart) {
+        const f = restart;
+        restart = null;
+        f();
+      } else if (playing?.playState !== "finished") seen ? playing?.play() : playing?.pause();
+    }, { threshold: 0.25 }).observe(panel);
+    return {
+      pause(yes) {
+        stopped = yes || calm;
+        play(current);
+      },
+    };
+  })();
+
+  // The chart. Drawn at its real size, so the text stays readable on a phone.
+  const plot = $(".plot");
+  let drawn = 0;
+  const chart = () => {
+    const W = plot.clientWidth, small = W < 620, H = small ? 240 : 330;
+    if (W === drawn) return;
+    drawn = W;
+    const L = 58, R = small ? 62 : 170, T = 14, B = 44, TOP = 0.25;
+    const x = (n) => L + (n / 40000) * (W - L - R), y = (ms) => T + (1 - ms / TOP) * (H - T - B);
+    const art = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `Median recall time: ${speed.map((p) => `${p.median} ms at ${p.memories.toLocaleString("en")} memories`).join(", ")}.` });
+    for (const ms of [0, 0.05, 0.1, 0.15, 0.2, 0.25]) {
+      art.append(svg("line", { class: "grid", x1: L, x2: W - R, y1: y(ms), y2: y(ms) }));
+      if (ms * 10 % 1 === 0) art.append(svg("text", { x: L - 12, y: y(ms) + 5, "text-anchor": "end" }, ms ? `${ms} ms` : "0"));
+    }
+    for (const n of small ? [0, 20000, 40000] : [0, 10000, 20000, 30000, 40000]) art.append(svg("text", { x: x(n), y: H - 12, "text-anchor": "middle" }, n.toLocaleString("en")));
+    const draw = svg("g", { class: "draw" });
+    for (const [key, color, width, name] of [["p95", "#5d8193", 2, "slowest 5%"], ["median", "#14a5c4", 3, "typical"]]) {
+      draw.append(svg("polyline", { points: speed.map((p) => `${x(p.memories)},${y(p[key])}`).join(" "), fill: "none", stroke: color, "stroke-width": width, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+      const end = speed.at(-1);
+      draw.append(svg("circle", { cx: x(end.memories), cy: y(end[key]), r: 5, fill: color }));
+      draw.append(svg("text", { class: key === "median" ? "end" : "", x: x(end.memories) + 14, y: y(end[key]) + 5 }, small ? `${end[key].toFixed(2)}` : `${end[key].toFixed(2)} ms, ${name}`));
+    }
+    art.append(draw);
+    plot.replaceChildren(art);
+  };
+  chart();
+  new ResizeObserver(chart).observe(plot);
+
+  // Comparison.
+  {
+    const kinds = [
+      ["Vector database", "A vector database alone", [
+        ["Old and new look equally good", "Both match, so your agent may repeat the old one", "The current fact wins", "Corrections replace, and history stays"],
+        ["Only what is similar", "A note about Maya’s manager does not look like a question about Maya", "Also what is connected", "Links are followed, and the path is shown"],
+        ["Access rules are often yours to add", "One forgotten filter can show too much", "Every read names who is asking", "Without a name it is refused"],
+        ["Deleted data can linger", "Copies may stay in files until they are cleaned up", "The key is destroyed", "What was stored under it cannot be read"],
+      ]],
+      ["Hosted memory", "A hosted service, such as HydraDB", [
+        ["Runs on their servers", "Nothing to install or look after", "Runs in your app", "Works offline, and data stays in your folder"],
+        ["Built for very large data", "Many machines can share it", "Built for one process", "Each user’s memories must fit in RAM"],
+        ["Models included", "Embeddings, extraction and ranking are tuned for you", "Bring your own model", "Ollama, OpenAI or none at all"],
+        ["Ready for production", "Support, and published accuracy scores", "Experimental", "No accuracy scores yet"],
+      ]],
+    ];
+    const box = $(".pill"), row = el("div"), over = el("div", { className: "copy-of" }, ...kinds.map((k) => el("span", { textContent: k[0] })));
+    over.setAttribute("aria-hidden", "true");
+    const buttons = kinds.map((k) => el("button", { textContent: k[0] }));
+    box.append(row, over);
+    let at = 0;
+    const clip = () => {
+      const b = buttons[at], all = row.offsetWidth;
+      over.style.clipPath = `inset(0 ${all - b.offsetLeft - b.offsetWidth + row.offsetLeft}px 0 ${b.offsetLeft - row.offsetLeft}px round 6px)`;
+    };
+    tabs(row, $("#versus"), buttons, (i) => {
+      at = i;
+      const [, head, rows] = kinds[i];
+      const side = (a, b) => el("div", {}, el("b", { textContent: a }), el("p", { textContent: b }));
+      $("#versus").replaceChildren(el("div", { className: "rows" }, el("div", {}, el("span", { textContent: head }), el("span", { textContent: "ArionDB" })), ...rows.map(([a, b, x, y]) => el("div", {}, side(a, b), side(x, y)))));
+      clip();
+    })(0);
+    new ResizeObserver(clip).observe(row);
+  }
 
   // Forgetting.
   {
-    const vault = $(".vault"), list = $(".facts"), button = $("#forget-button"), receipt = $(".receipt");
-    const facts = data.days.map((d) => d.text);
+    const vault = $(".vault"), button = $("#forget-button"), facts = data.days.map((d) => d.text), r = data.receipt;
     const noise = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, "0")).join(" ");
     const rows = facts.map((t) => el("li", { textContent: t }));
-    list.append(...rows);
-    const r = data.receipt;
+    $(".facts").append(...rows);
     const shown = [["Receipt", "valid"], ["Forgotten", new Date(r.forgotten_at).toISOString().replace("T", " ").slice(0, 19)], ["Commitment", r.commitment], ["Asking again", data.gone]];
-    receipt.append(...shown.flatMap(([k, v]) => [el("dt", { textContent: k }), el("dd", { textContent: v, title: v })]));
+    $(".receipt").append(...shown.flatMap(([k, v]) => [el("dt", { textContent: k }), el("dd", { textContent: v, title: v })]));
     let gone = false, timers = [];
     button.onclick = () => {
       gone = !gone;
       timers.forEach(clearTimeout);
-      button.textContent = gone ? "Show the example again" : "Forget this customer";
+      timers = [];
+      button.textContent = gone ? "Show it again" : "Forget this customer";
       vault.classList.toggle("gone", gone);
-      receipt.hidden = !gone;
       rows.forEach((row, i) => {
         row.textContent = gone ? noise(18) : facts[i];
         row.toggleAttribute("aria-hidden", gone);
-        if (gone && !still.matches) for (let k = 1; k < 7; k++) timers.push(setTimeout(() => (row.textContent = noise(18)), k * 55 + i * 20));
+        if (gone && !calm) for (let k = 1; k < 9; k++) timers.push(setTimeout(() => (row.textContent = noise(18)), k * 50 + i * 30));
       });
       $("#forget-status").textContent = gone ? "The memories are unreadable. The receipt is valid." : "The example is back.";
     };
@@ -180,22 +401,31 @@ arion recall ana "Which plan?" --also docs
 arion remember ana "Ana is on the annual plan." --replaces 1
 arion forget ana --yes > receipt.json  # cannot be undone`,
   };
-  tabs($(".langs"), $("#snippet"), Object.keys(code), (i) => {
+  tabs($(".langs"), $("#snippet"), Object.keys(code).map((k) => el("button", { textContent: k })), (i) => {
     const parts = Object.values(code)[i].split(/((?:^|\s)(?:#|\/\/) .*)/m);
     $("#snippet code").replaceChildren(...parts.map((t, n) => (n % 2 ? el("em", { textContent: t }) : t)));
-  });
+  })(0);
 
-  document.querySelectorAll("[data-copy]").forEach((b) => {
+  $$("[data-copy]").forEach((b) => {
+    const word = $("span", b);
+    let back = 0;
+    const say = (text) => {
+      b.classList.add("swap");
+      setTimeout(() => {
+        word.textContent = text;
+        b.classList.remove("swap");
+      }, 150);
+    };
     b.onclick = async () => {
-      const from = $(b.dataset.copy);
+      const from = b.dataset.copy.startsWith("#") ? $(b.dataset.copy).textContent.trim() : b.dataset.copy;
+      clearTimeout(back);
       try {
-        await navigator.clipboard.writeText(from.textContent.trim());
-        b.textContent = "Copied";
+        await navigator.clipboard.writeText(from);
+        say("Copied");
       } catch {
-        getSelection().selectAllChildren(from);
-        b.textContent = "Press copy";
+        say("Failed");
       }
-      setTimeout(() => (b.textContent = "Copy"), 1800);
+      back = setTimeout(() => say("Copy"), 1800);
     };
   });
 })();
