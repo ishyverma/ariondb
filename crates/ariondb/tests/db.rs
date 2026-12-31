@@ -642,3 +642,64 @@ fn think_returns_nothing_that_was_forgotten_meanwhile() {
         assert!(r.join().unwrap().is_empty());
     });
 }
+
+/// Forgetting one scope while others are opened, created and checked. It once froze: each
+/// side held a lock that the other was waiting for.
+#[test]
+fn forgetting_and_opening_scopes_never_wait_for_each_other() {
+    let (done, finished) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let d = tempfile::tempdir().unwrap();
+        let db = open(d.path());
+        std::thread::scope(|t| {
+            for n in 0..3 {
+                let db = &db;
+                t.spawn(move || {
+                    for i in 0..150 {
+                        let s = format!("s{n}");
+                        db.remember(&s, NewMemory::new("fact")).unwrap();
+                        let r = db.forget_scope(&s).unwrap();
+                        assert!(db.verify_receipt(&r, Some(&s)).unwrap(), "{i}");
+                    }
+                });
+                t.spawn(move || {
+                    for i in 0..30_000 {
+                        assert_eq!(code(db.recall(&format!("never{n}{i}"), Query::new("x", "x"))), "scope_not_found");
+                    }
+                });
+            }
+        });
+        done.send(()).unwrap();
+    });
+    finished.recv_timeout(Duration::from_secs(60)).expect("frozen, or a thread failed");
+}
+
+/// Writing to a scope that is being forgotten starts a new one; it is never refused.
+#[test]
+fn writes_during_forgetting_succeed() {
+    let d = tempfile::tempdir().unwrap();
+    let db = open(d.path());
+    db.remember("s", NewMemory::new("fact")).unwrap();
+    std::thread::scope(|t| {
+        for _ in 0..4 {
+            t.spawn(|| {
+                for _ in 0..200 {
+                    db.remember("s", NewMemory::new("fact")).unwrap();
+                    db.link("s", NewLink { from: "A".into(), relation: "r".into(), to: "B".into(), ..Default::default() }).unwrap();
+                }
+            });
+        }
+        for _ in 0..60 {
+            let _ = db.forget_scope("s");
+        }
+    });
+    db.verify().unwrap();
+}
+
+#[test]
+fn the_last_possible_moment_can_be_asked_about() {
+    let d = tempfile::tempdir().unwrap();
+    let db = open(d.path());
+    db.remember("s", NewMemory::new("fact")).unwrap();
+    assert_eq!(db.recall("s", Query { as_of: Some(i64::MAX), recency_bias: 1.0, ..Query::new("fact", "s") }).unwrap().len(), 1);
+}
