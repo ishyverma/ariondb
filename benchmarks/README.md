@@ -29,7 +29,7 @@ Picking 5 sessions at random would include a right one 19% of the time.
 - It covers 470 of the 500 questions. The other 30 ask about things that were never said, so there is no session to find. LongMemEval's own retrieval test leaves them out too.
 - The weak spots are questions that need several sessions, or dates such as "10 days ago".
 - ArionDB ran with its default settings. Nothing was tuned on these questions.
-- A search took 2.9 ms (median) without the embedding: 50 results, over about 200 long exchanges, with four tests running at once.
+- A search took 2.9 ms (median) without the embedding: 50 results, over about 240 long exchanges, with four tests running at once.
 
 To repeat it (about 15 minutes), follow the first lines of [longmemeval.py](longmemeval.py).
 
