@@ -138,6 +138,7 @@ Any server with an OpenAI-style `/chat/completions` address works. Three things 
 db.remember_chat("user_123", [("We moved to the annual plan.", "Noted.")], user_name="Ana")
 ```
 
+- Models that think before they answer can take minutes. Add `"reasoning_effort": "none"` to `llm` to turn that off. Leave it out for models that do not know the setting.
 - Models make mistakes. ArionDB checks that ids and names are valid, not that a fact is true. Everything learned can be seen, corrected and forgotten like any other memory.
 - A conversation can only replace facts that its `readers` may see.
 - Conversations, passages and results are sent to that server.

@@ -2,6 +2,15 @@
 
 Written for someone who knows some programming and is still learning Rust and databases. Read it next to the code; each section names its file.
 
+```mermaid
+flowchart TD
+  API["Rust · Python · TypeScript · Go · CLI · MCP"] --> DB["Database layer<br/>permissions, time, audit"]
+  DB --> IX["In-memory index per scope<br/>HNSW · BM25 · CSR graph"]
+  DB --> ENC["Encrypt with the scope's key"]
+  ENC --> WAL["Write-ahead log"] --> MEM["Memtable"] --> SST["Sorted files, compaction"]
+  KEYS["Keyring<br/>one key per scope"] --> ENC
+```
+
 ## 1. The storage engine: `src/engine/`
 
 The engine is a sorted key-value store. It knows nothing about memories.
