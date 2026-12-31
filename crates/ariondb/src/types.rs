@@ -49,6 +49,23 @@ impl NewMemory {
     }
 }
 
+/// A document to split into passages, each stored as one memory.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct NewDocument {
+    /// Identifies the document in its scope. Adding the same name again replaces it.
+    /// Names ending in `.md` or `.markdown` are split at their headings.
+    pub name: String,
+    pub text: String,
+    pub entities: Vec<String>,
+    pub readers: Vec<String>,
+    /// Defaults to the name.
+    pub source: Option<String>,
+    pub metadata: BTreeMap<String, String>,
+    /// Longest passage, in characters. Defaults to 1000.
+    pub passage_chars: Option<usize>,
+}
+
 /// A relationship between two entities: `from --relation--> to`.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]

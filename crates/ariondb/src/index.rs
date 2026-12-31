@@ -14,6 +14,10 @@ const MAX_FANOUT: usize = 64;
 const MAX_ENTITIES: usize = 512;
 const NONE: u32 = u32::MAX;
 
+/// Metadata that marks a memory as a passage of a document.
+pub(crate) const DOCUMENT: &str = "document";
+pub(crate) const PART: &str = "part";
+
 /// A memory as stored on disk (before encryption).
 #[derive(Serialize, Deserialize, Clone)]
 pub(crate) struct MemoryRecord {
@@ -127,6 +131,8 @@ pub(crate) struct Index {
     principals: Names,
     entities: Names,
     relations: Names,
+    /// Passages of each document, old versions included.
+    documents: HashMap<String, Vec<u64>>,
     pub text: TextIndex,
     pub vectors: Hnsw,
     out: Adjacency,
@@ -158,6 +164,9 @@ impl Index {
         let span = Span { recorded_at: r.recorded_at, valid_from: r.valid_from, valid_to: r.valid_to.unwrap_or(FOREVER), closure: None };
         self.docs.push(Doc { id, span, readers, entities, replaces: r.replaces });
         self.slot.insert(id, doc);
+        if let Some(name) = r.metadata.get(DOCUMENT) {
+            self.documents.entry(name.clone()).or_default().push(id);
+        }
     }
 
     pub fn add_link(&mut self, id: u64, r: &LinkRecord) {
@@ -192,6 +201,11 @@ impl Index {
     pub fn reader_names(&self, id: u64) -> Option<Vec<String>> {
         let d = &self.docs[*self.slot.get(&id)? as usize];
         Some(d.readers.iter().map(|r| self.principals.names[*r as usize].clone()).collect())
+    }
+    /// Current passages of a document.
+    pub fn open_passages(&self, name: &str) -> Vec<u64> {
+        let all = self.documents.get(name).into_iter().flatten().copied();
+        all.filter(|id| self.memory_span(*id).is_some_and(|s| s.closure.is_none())).collect()
     }
     /// Open links `from --relation--> *`.
     pub fn open_links(&self, from: &str, relation: &str) -> Vec<u64> {
