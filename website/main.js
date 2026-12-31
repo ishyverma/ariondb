@@ -64,10 +64,54 @@
     return set;
   }
 
-  // The orange screen behind the install commands. Without WebGL 2 it is a plain dark panel.
-  const screen = window.FaultyTerminal?.($(".screen"), {
-    tint: "#ff571a", scale: 1.2, gridMul: [2, 1], digitSize: 1.3, timeScale: 0.4, scanlineIntensity: 0.4,
-    curvature: 0.1, brightness: 0.9, mouseStrength: 0.3, glitchAmount: 1, flickerAmount: 0.6, dpr: Math.min(devicePixelRatio, 1.5), pause: paused,
+  // The orange screens at both ends of the page. Without a graphics card they show a still pattern.
+  const CELL = 18; // pixels
+  const screens = $$(".screen").map((box) => {
+    const { clientWidth: w, clientHeight: h } = box, narrow = Math.min(1, w / h / 1.5);
+    const live = window.FaultyTerminal?.(box, {
+      tint: "#ff571a", scale: 1.2, gridMul: [w / narrow / (18 * CELL), h / (18 * CELL)], digitSize: 1.3, timeScale: 0.4, scanlineIntensity: 0.4,
+      curvature: 0.06, brightness: 0.9, mouseStrength: 0.3, flickerAmount: 0.6, dpr: 1, pause: paused,
+    });
+    box.classList.toggle("plain", !live);
+    return live;
+  });
+
+  // Headings decode themselves once. Each letter is only swapped for others of the same width, so nothing around them moves.
+  const twins = {};
+  const measure = () => {
+    const pen = document.createElement("canvas").getContext("2d"), wide = {};
+    pen.font = '100px "Geist Pixel Square"';
+    for (let i = 33; i < 127; i++) (wide[Math.round(pen.measureText(String.fromCharCode(i)).width)] ||= []).push(String.fromCharCode(i));
+    for (const same of Object.values(wide)) for (const c of same) twins[c] = same;
+  };
+  const decode = (e, wait = 0) => {
+    if (calm) return;
+    const text = e.textContent, time = 260 + text.length * 14;
+    if (e.matches("h2")) e.setAttribute("aria-label", text);
+    let from = 0, shown = -1;
+    const next = (t) => {
+      from ||= t + wait;
+      const step = Math.floor((t - from) / 40);
+      if (t - from >= time) return (e.textContent = text);
+      if (step !== shown) {
+        shown = step;
+        const done = Math.max(0, (t - from) / time) * text.length;
+        e.textContent = [...text].map((c, i) => (i < done || !twins[c] ? c : twins[c][(i * 7 + step * 3) % twins[c].length])).join("");
+      }
+      requestAnimationFrame(next);
+    };
+    requestAnimationFrame(next);
+  };
+  const heads = new IntersectionObserver((all) => all.forEach((e) => {
+    if (!e.isIntersecting) return;
+    heads.unobserve(e.target);
+    if (!paused) decode(e.target);
+  }), { rootMargin: "0px 0px -12% 0px" });
+  $("h1").setAttribute("aria-label", $("h1").textContent);
+  document.fonts.load('20px "Geist Pixel Square"').then(() => {
+    measure();
+    $$("h2").forEach((h) => heads.observe(h));
+    $$("h1 span").forEach((s, i) => decode(s, i * 90));
   });
 
   // Parts appear once, when they first come into view.
@@ -131,7 +175,7 @@
       pause.textContent = paused ? "Play motion" : "Pause motion";
       document.documentElement.classList.toggle("still", paused);
       space.pause(paused);
-      screen?.pause(paused);
+      screens.forEach((s) => s?.pause(paused));
       if (scroll) scroll.options.smoothWheel = !paused;
       player.pause(paused);
     };
@@ -314,7 +358,13 @@
     }
     for (const n of small ? [0, 20000, 40000] : [0, 10000, 20000, 30000, 40000]) art.append(svg("text", { x: x(n), y: H - 12, "text-anchor": "middle" }, n.toLocaleString("en")));
     const draw = svg("g", { class: "draw" });
-    for (const [key, color, width, name] of [["p95", "#5d8193", 2, "slowest 5%"], ["median", "#14a5c4", 3, "typical"]]) {
+    // Under the typical line, small squares like the ones on the screens.
+    const tile = svg("pattern", { id: "cells", width: 9, height: 9, patternUnits: "userSpaceOnUse" });
+    tile.append(svg("rect", { width: 5, height: 5, fill: "#ff571a", opacity: 0.3 }));
+    art.append(tile);
+    const last = speed.at(-1), line = speed.map((p) => `${x(p.memories)},${y(p.median)}`).join(" ");
+    draw.append(svg("polygon", { points: `${x(speed[0].memories)},${y(0)} ${line} ${x(last.memories)},${y(0)}`, fill: "url(#cells)" }));
+    for (const [key, color, width, name] of [["p95", "#a8593a", 2, "slowest 5%"], ["median", "#ff571a", 3, "typical"]]) {
       draw.append(svg("polyline", { points: speed.map((p) => `${x(p.memories)},${y(p[key])}`).join(" "), fill: "none", stroke: color, "stroke-width": width, "stroke-linejoin": "miter" }));
       const end = speed.at(-1);
       draw.append(svg("rect", { x: x(end.memories) - 5, y: y(end[key]) - 5, width: 10, height: 10, fill: color }));

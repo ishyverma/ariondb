@@ -569,6 +569,9 @@ window.FaultyTerminal = function (container, {
       stencil: false
     });
     if (!gl) return null;
+    // Without a graphics card this would slow the whole page down.
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    if (/swiftshader|llvmpipe|software|basic render/i.test(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER))) return null;
     const cellShader = link(gl, CELL_FRAGMENT);
     const mainShader = link(gl, MAIN_FRAGMENT);
     if (!cellShader || !mainShader) return null;
@@ -617,6 +620,9 @@ window.FaultyTerminal = function (container, {
     let last = 0;
     let visible = true;
     let quiet = 0;
+    let frames = 0;
+    let spent = 0;
+    let stopped = false;
 
     const layoutCells = s => {
       const reach = 1 + Math.max(0, s.curvature) * 2;
@@ -737,7 +743,15 @@ window.FaultyTerminal = function (container, {
 
     const frame = now => {
       raf = 0;
-      if (!visible || document.hidden) return;
+      if (stopped || !visible || document.hidden) return;
+      // Too slow on this computer: give up, and let the page show its still pattern.
+      if (last && ++frames > 20 && frames <= 60) spent += now - last;
+      if (frames === 60 && spent / 40 > 40) {
+        stopped = true;
+        canvas.remove();
+        container.classList.add('plain');
+        return;
+      }
       const s = settings;
       const dt = last ? clamp((now - last) / 1000, 0.001, 1 / 20) : 1 / 60;
       last = now;

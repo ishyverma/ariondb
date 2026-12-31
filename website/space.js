@@ -1,4 +1,4 @@
-// The picture at the top: five sheets of memories, one per day, drawn on a canvas.
+// The picture at the top: five sheets of memories, one per day, drawn with characters on a canvas.
 // Drag to turn it, point at a square to see its name.
 // window.memorySpace(root, days, graph) returns { show(day), pause(yes) }.
 window.memorySpace = (root, days, graph) => {
@@ -40,7 +40,7 @@ window.memorySpace = (root, days, graph) => {
   let turn = 0.5, speed = DRIFT, now = days.length - 1, path = [], since = 0, clock = 0, last = 0, frame = 0;
   let paused = calm, seen = true, hover = -1, held = -1, drag = null, w = 0, h = 0, R = 0, cx = 0, cy = 0, gap = 0, at = [];
 
-  const mix = (lit) => [120 - 100 * lit, 150 + 15 * lit, 165 + 31 * lit].map(Math.round).join(",");
+  const mix = (lit) => [150 + 105 * lit, 84 + 3 * lit, 58 - 32 * lit].map(Math.round).join(",");
   const lift = (l) => (1 - l.here.at) * gap * 0.45;
   function place(x, z, layer) {
     const s = Math.sin(turn), c = Math.cos(turn), X = x * c - z * s, Z = x * s + z * c, p = 1 + Z * 0.1;
@@ -54,22 +54,55 @@ window.memorySpace = (root, days, graph) => {
     g.stroke();
   };
 
+  // Sheets are first painted small, one pixel for each character, and then written out as text.
+  const CW = 7, CH = 9, RAMP = " .:-=+*#%", SHADES = 8;
+  const small = document.createElement("canvas"), s = small.getContext("2d", { willReadFrequently: true });
+  let letters = null;
+  function cutLetters(dpr) {
+    letters = document.createElement("canvas");
+    letters.width = CW * dpr * RAMP.length;
+    letters.height = CH * dpr * SHADES;
+    const l = letters.getContext("2d");
+    l.scale(dpr, dpr);
+    l.font = '10px "Geist Mono", ui-monospace, Menlo, monospace';
+    l.textAlign = "center";
+    l.textBaseline = "middle";
+    l.fillStyle = "#ff571a";
+    for (let shade = 0; shade < SHADES; shade++) {
+      l.globalAlpha = 0.25 + (0.75 * shade) / (SHADES - 1);
+      [...RAMP].forEach((c, i) => l.fillText(c, (i + 0.5) * CW, (shade + 0.5) * CH));
+    }
+  }
+  function write() {
+    const { data } = s.getImageData(0, 0, small.width, small.height), lw = letters.width / RAMP.length, lh = letters.height / SHADES;
+    for (let y = 0, i = 3; y < small.height; y++) for (let x = 0; x < small.width; x++, i += 4) {
+      const v = data[i] / 255;
+      if (v < 0.02) continue;
+      const c = Math.min(RAMP.length - 1, 1 + Math.floor(v * 1.5 * RAMP.length)), shade = Math.min(SHADES - 1, Math.floor(v * 2.2 * SHADES));
+      g.drawImage(letters, c * lw, shade * lh, lw, lh, x * CW, y * CH, CW, CH);
+    }
+  }
+
   function draw() {
+    if (!letters) return; // not measured yet
     at = nodes.map((n) => place(n.x, n.z, n.layer));
     const dim = 1 - 0.6 * focus.at;
     g.clearRect(0, 0, w, h);
     g.lineWidth = 1;
+    s.clearRect(0, 0, w, h);
+    s.lineWidth = 6;
     layers.forEach((l, i) => {
       if (l.here.at < 0.02) return;
       const corners = [[-0.8, -0.8], [0.8, -0.8], [0.8, 0.8], [-0.8, 0.8]].map(([x, z]) => place(x, z, i));
-      g.beginPath();
-      corners.forEach(([x, y]) => g.lineTo(x, y));
-      g.closePath();
-      g.fillStyle = `rgba(${mix(l.lit.at)}, ${l.here.at * dim * (0.03 + l.lit.at * 0.07)})`;
-      g.fill();
-      g.strokeStyle = `rgba(${mix(l.lit.at)}, ${l.here.at * dim * (0.16 + l.lit.at * 0.34)})`;
-      g.stroke();
+      s.beginPath();
+      corners.forEach(([x, y]) => s.lineTo(x, y));
+      s.closePath();
+      s.fillStyle = `rgba(0, 0, 0, ${l.here.at * dim * (0.04 + l.lit.at * 0.09)})`;
+      s.fill();
+      s.strokeStyle = `rgba(0, 0, 0, ${l.here.at * dim * (0.16 + l.lit.at * 0.4)})`;
+      s.stroke();
     });
+    write();
     for (const [a, b] of graph.links) {
       const la = layers[nodes[a].layer], lb = layers[nodes[b].layer], here = Math.min(la.here.at, lb.here.at);
       if (here < 0.02) continue;
@@ -84,11 +117,11 @@ window.memorySpace = (root, days, graph) => {
       square(at[i], n.kind === "Memory" ? 9 : 3.6);
     });
     if (held >= 0) {
-      g.strokeStyle = g.fillStyle = `rgba(236, 246, 250, ${focus.at})`;
+      g.strokeStyle = g.fillStyle = `rgba(255, 233, 224, ${focus.at})`;
       const near = nodes[held].near.filter((k) => layers[nodes[k].layer].here.to);
       near.forEach((k) => stroke(at[held], at[k]));
       near.forEach((k) => square(at[k], 5));
-      g.fillStyle = `rgba(20, 165, 196, ${focus.at})`;
+      g.fillStyle = `rgba(255, 87, 26, ${focus.at})`;
       square(at[held], 10);
       const right = at[held][0] + 20 + tip.offsetWidth < w;
       tip.style.transform = `translate(${(right ? at[held][0] + 18 : at[held][0] - 18 - tip.offsetWidth).toFixed(1)}px, ${(at[held][1] - tip.offsetHeight - 10).toFixed(1)}px)`;
@@ -96,7 +129,7 @@ window.memorySpace = (root, days, graph) => {
     // The search: a bright line that runs through the graph to the day's memory.
     else if (!paused && path.length > 1) {
       const t = ((clock - since) / 1700) * (path.length + 1.5), legs = path.length - 1;
-      g.strokeStyle = "#dff7fd";
+      g.strokeStyle = "#ffe9e0";
       g.lineWidth = 2;
       for (let i = 0; i < legs; i++) {
         const from = Math.max(0, Math.min(1, t - i - 1.8)), to = Math.min(1, t - i);
@@ -106,7 +139,7 @@ window.memorySpace = (root, days, graph) => {
       if (ring > 0 && ring < 1) {
         const [x, y] = at[path[legs]], size = 10 + ring * 30;
         g.lineWidth = 1.5;
-        g.strokeStyle = `rgba(223, 247, 253, ${1 - ring})`;
+        g.strokeStyle = `rgba(255, 233, 224, ${1 - ring})`;
         g.strokeRect(x - size / 2, y - size / 2, size, size);
       }
     }
@@ -226,6 +259,10 @@ window.memorySpace = (root, days, graph) => {
     canvas.width = w * dpr;
     canvas.height = h * dpr;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    small.width = Math.ceil(w / CW);
+    small.height = Math.ceil(h / CH);
+    s.setTransform(1 / CW, 0, 0, 1 / CH, 0, 0);
+    cutLetters(dpr);
     const wide = w > 460;
     R = Math.min(w * (wide ? 0.3 : 0.245), h * 0.4);
     cx = R * 1.24;
@@ -234,6 +271,7 @@ window.memorySpace = (root, days, graph) => {
     tags.forEach((li, i) => (li.style.transform = `translate(${(cx + R * 1.24).toFixed(1)}px, ${(cy - i * gap).toFixed(1)}px) translateY(-50%)`));
     draw();
   }).observe(canvas);
+  document.fonts.load('10px "Geist Mono"').then(() => letters && cutLetters(canvas.width / w));
   new IntersectionObserver(([e]) => {
     seen = e.isIntersecting;
     if (seen) wake();

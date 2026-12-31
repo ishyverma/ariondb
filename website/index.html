@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ArionDB: memory for AI agents, inside your app</title>
 <meta name="description" content="An embedded, encrypted memory database for AI agents. No server and no account. Use it from Python, TypeScript, Go and Rust.">
-<meta name="theme-color" content="#030b11">
+<meta name="theme-color" content="#0d0400">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/pixel.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/sans.woff2" as="font" type="font/woff2" crossorigin>
@@ -35,7 +35,8 @@
 </header>
 
 <main id="main">
-<section class="hero wrap">
+<section class="hero screen">
+<div class="window wrap">
   <div class="pitch">
     <h1><span>Memory for</span> <span>AI agents,</span> <span>inside your app</span></h1>
     <p>ArionDB keeps what your agent learns about each user and finds it when it matters. There is no server and no account, just an encrypted folder you own.</p>
@@ -77,6 +78,7 @@
     </div>
     <p class="sr" aria-live="polite"></p>
   </div>
+</div>
 </section>
 
 <section class="wrap langs-strip" aria-label="Ways to use it">
@@ -165,7 +167,7 @@
   </div>
   <div class="wrap">
     <figure class="panel chart rise">
-      <figcaption><h3>40 times the memories, twice the time</h3><p>Recall time as one user’s memories grow. Blue is typical, grey is the slowest 5%.</p></figcaption>
+      <figcaption><h3>40 times the memories, twice the time</h3><p>Recall time as one user’s memories grow. The bright line is typical, the dim one is the slowest 5%.</p></figcaption>
       <div class="plot"></div>
       <p class="note">Measured on made-up data, calling ArionDB from Python with shorter vectors than the figures above. None of these times include an embedding model. They show speed, not how good the answers are.</p>
     </figure>
@@ -182,7 +184,7 @@
   </div>
 </section>
 
-<section class="blue" id="forget">
+<section class="solid" id="forget">
   <div class="wrap">
     <div>
       <h2>Forgetting you can check</h2>
@@ -213,22 +215,20 @@
   </div>
 </section>
 
-<section class="block" id="start">
-  <div class="wrap code">
+<section class="screen" id="start">
+  <div class="window wrap code">
     <div class="rise">
       <h2>Try it on your machine</h2>
       <p class="lead">Packages are not published yet, so you build it once. You need Rust 1.89+, uv, Node 20+ and Go 1.22+.</p>
       <p class="lead">ArionDB is experimental: well tested, but with no outside security review and no production use.</p>
     </div>
     <div class="rise">
-      <div class="screen">
-        <div class="editor">
-          <button class="copy" type="button" data-copy="#install"><span>Copy</span></button>
-          <pre id="install" tabindex="0"><code><span class="line">git clone https://github.com/ishyverma/ariondb
+      <div class="editor">
+        <button class="copy" type="button" data-copy="#install"><span>Copy</span></button>
+        <pre id="install" tabindex="0"><code><span class="line">git clone https://github.com/ishyverma/ariondb
 </span><span class="line">cd ariondb
 </span><span class="line">scripts/test-bindings.sh
 </span><span class="line">bindings/python/.venv/bin/python examples/quickstart.py</span></code></pre>
-        </div>
       </div>
       <a class="button" href="https://github.com/ishyverma/ariondb/blob/main/docs/QUICKSTART.md">Read the quickstart</a>
     </div>
