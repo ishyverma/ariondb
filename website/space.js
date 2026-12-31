@@ -1,12 +1,15 @@
-// The picture at the top: five sheets of memories, one per day, drawn with characters on a canvas.
-// Drag to turn it, point at a square to see its name.
-// window.memorySpace(root, days, graph) returns { show(day), pause(yes) }.
-window.memorySpace = (root, days, graph) => {
-  const canvas = root.querySelector("canvas"), g = canvas.getContext("2d"), labels = root.querySelector(".labels"), tip = root.querySelector(".tip");
+// The picture at the top: a ball of connected memories, drawn on a canvas.
+// Now and then a search runs through it and ends at a memory. Drag to turn it, point at a dot to see its name.
+window.memorySpace = (root, answers, graph) => {
+  const canvas = root.querySelector("canvas"), g = canvas.getContext("2d"), tip = root.querySelector(".tip");
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const nodes = graph.points.map(([name, kind, layer, x, z]) => ({ name, kind: graph.kinds[kind], layer, x, z, near: [] }));
+  // The data lies on five sheets. Each sheet becomes a slice of the ball, with some depth so that no edge shows.
+  const nodes = graph.points.map(([name, kind, layer, x, z], i) => {
+    const y = ((layer + ((i * 0.618) % 1)) / 5) * 2 - 1, wide = (Math.sqrt(1 - y * y) * 1.35) / Math.max(1, Math.hypot(x, z) * 1.35);
+    return { name, kind: graph.kinds[kind], x: x * wide, y, z: z * wide, near: [] };
+  });
   graph.links.forEach(([a, b]) => { nodes[a].near.push(b); nodes[b].near.push(a); });
-  const keys = days.map((_, i) => nodes.findIndex((n) => n.layer === i && n.kind === "Memory"));
+  const goals = answers.map((text) => nodes.findIndex((n) => n.name === text && n.kind === "Memory")).filter((i) => i >= 0);
 
   /** Shortest way through the graph, as a list of nodes. */
   const route = (from, to) => {
@@ -18,170 +21,101 @@ window.memorySpace = (root, days, graph) => {
     return path;
   };
 
-  const tags = days.map((d) => {
-    const li = document.createElement("li"), day = document.createElement("small"), text = document.createElement("span");
-    day.textContent = d.day;
-    text.textContent = d.text;
-    li.append(day, text);
-    labels.append(li);
-    return li;
-  });
+  const DRIFT = 0.06, TILT = 0.32; // radians a second when nobody touches it, and how far it leans
+  const DRAW = 1500, HOLD = 5200, REST = 6400; // milliseconds: the search, the answer, and the pause after it
+  let turn = 0.5, speed = calm ? 0 : DRIFT, focus = 0, path = [], since = 0, clock = 0, last = 0, frame = 0, round = 0;
+  let seen = true, hover = -1, held = -1, drag = null, w = 0, h = 0, R = 0, at = [];
 
-  // Springs without overshoot. They keep their speed when the target changes, so any
-  // change can be interrupted by the next one.
-  const spring = (at = 0) => ({ at, to: at, speed: 0 });
-  const step = (s, dt, response) => {
-    const w = (2 * Math.PI) / response, x = s.at - s.to, k = s.speed + w * x, e = Math.exp(-w * dt);
-    s.at = s.to + (x + k * dt) * e;
-    s.speed = (s.speed - w * k * dt) * e;
-  };
-  const layers = days.map(() => ({ here: spring(), lit: spring() })), focus = spring();
-  const DRIFT = 0.07; // radians a second, when nobody touches it
-  let turn = 0.5, speed = DRIFT, now = days.length - 1, path = [], since = 0, clock = 0, last = 0, frame = 0;
-  let paused = calm, seen = true, hover = -1, held = -1, drag = null, w = 0, h = 0, R = 0, cx = 0, cy = 0, gap = 0, at = [];
-
-  const mix = (lit) => [130 + 125 * lit, 118 - 31 * lit, 112 - 86 * lit].map(Math.round).join(",");
-  const lift = (l) => (1 - l.here.at) * gap * 0.45;
-  function place(x, z, layer) {
-    const s = Math.sin(turn), c = Math.cos(turn), X = x * c - z * s, Z = x * s + z * c, p = 1 + Z * 0.1;
-    return [cx + X * R * p, cy - layer * gap + Z * R * 0.4 - lift(layers[layer]), Z];
+  function place({ x, y, z }) {
+    const s = Math.sin(turn), c = Math.cos(turn), X = x * c - z * s, Z = x * s + z * c;
+    const Y = y * Math.cos(TILT) + Z * Math.sin(TILT), D = Z * Math.cos(TILT) - y * Math.sin(TILT), p = 1 + D * 0.14;
+    return [w / 2 + X * R * p, h / 2 - Y * R * p, D];
   }
   const square = ([x, y], size) => g.fillRect(x - size / 2, y - size / 2, size, size);
-  const stroke = (a, b, from = 0, to = 1) => {
-    g.beginPath();
-    g.moveTo(a[0] + (b[0] - a[0]) * from, a[1] + (b[1] - a[1]) * from);
+  const line = (a, b, to = 1) => {
+    g.moveTo(a[0], a[1]);
     g.lineTo(a[0] + (b[0] - a[0]) * to, a[1] + (b[1] - a[1]) * to);
+  };
+  const stroke = (color, width, lines) => {
+    g.strokeStyle = color;
+    g.lineWidth = width;
+    g.beginPath();
+    lines();
     g.stroke();
   };
-
-  // Sheets are first painted small, one pixel for each character, and then written out as text.
-  const CW = 7, CH = 9, RAMP = " .:-=+*#%", SHADES = 8;
-  const small = document.createElement("canvas"), s = small.getContext("2d", { willReadFrequently: true });
-  let letters = null;
-  function cutLetters(dpr) {
-    letters = document.createElement("canvas");
-    letters.width = CW * dpr * RAMP.length;
-    letters.height = CH * dpr * SHADES;
-    const l = letters.getContext("2d");
-    l.scale(dpr, dpr);
-    l.font = '10px "Geist Mono", ui-monospace, Menlo, monospace';
-    l.textAlign = "center";
-    l.textBaseline = "middle";
-    l.fillStyle = "#ff571a";
-    for (let shade = 0; shade < SHADES; shade++) {
-      l.globalAlpha = 0.25 + (0.75 * shade) / (SHADES - 1);
-      [...RAMP].forEach((c, i) => l.fillText(c, (i + 0.5) * CW, (shade + 0.5) * CH));
-    }
-  }
-  function write() {
-    const { data } = s.getImageData(0, 0, small.width, small.height), lw = letters.width / RAMP.length, lh = letters.height / SHADES;
-    for (let y = 0, i = 3; y < small.height; y++) for (let x = 0; x < small.width; x++, i += 4) {
-      const v = data[i] / 255;
-      if (v < 0.02) continue;
-      const c = Math.min(RAMP.length - 1, 1 + Math.floor(v * 1.5 * RAMP.length)), shade = Math.min(SHADES - 1, Math.floor(v * 2.2 * SHADES));
-      g.drawImage(letters, c * lw, shade * lh, lw, lh, x * CW, y * CH, CW, CH);
-    }
-  }
+  /** Puts the name beside its dot, on the side the search did not come from. */
+  const label = (i, from) => {
+    const [x, y] = at[i], room = 18 + tip.offsetWidth, right = x + room < w && (x < room || !(from >= 0) || at[from][0] <= x);
+    tip.style.transform = `translate(${(right ? x + 14 : x - 14 - tip.offsetWidth).toFixed(1)}px, ${(y - tip.offsetHeight / 2).toFixed(1)}px)`;
+  };
+  const say = (name, more) => {
+    tip.firstElementChild.textContent = name;
+    tip.lastElementChild.textContent = more;
+  };
 
   function draw() {
-    if (!letters) return; // not measured yet
-    at = nodes.map((n) => place(n.x, n.z, n.layer));
-    const dim = 1 - 0.6 * focus.at;
+    if (!w) return; // not measured yet
+    at = nodes.map(place);
     g.clearRect(0, 0, w, h);
-    g.lineWidth = 1;
-    s.clearRect(0, 0, w, h);
-    s.lineWidth = 6;
-    layers.forEach((l, i) => {
-      if (l.here.at < 0.02) return;
-      const corners = [[-0.8, -0.8], [0.8, -0.8], [0.8, 0.8], [-0.8, 0.8]].map(([x, z]) => place(x, z, i));
-      s.beginPath();
-      corners.forEach(([x, y]) => s.lineTo(x, y));
-      s.closePath();
-      s.fillStyle = `rgba(0, 0, 0, ${l.here.at * dim * (0.04 + l.lit.at * 0.09)})`;
-      s.fill();
-      s.strokeStyle = `rgba(0, 0, 0, ${l.here.at * dim * (0.16 + l.lit.at * 0.4)})`;
-      s.stroke();
+    const dim = 1 - 0.55 * focus;
+    // Four depths, each drawn in one go: near lines are a little brighter than far ones.
+    for (let band = 0; band < 4; band++) stroke(`rgba(214, 204, 199, ${(0.07 + band * 0.055) * dim})`, 1, () => {
+      for (const [a, b] of graph.links) if (Math.min(3, Math.floor(((at[a][2] + at[b][2]) / 2 + 1) * 2)) === band) line(at[a], at[b]);
     });
-    write();
-    for (const [a, b] of graph.links) {
-      const la = layers[nodes[a].layer], lb = layers[nodes[b].layer], here = Math.min(la.here.at, lb.here.at);
-      const lit = Math.min(la.lit.at, lb.lit.at);
-      if (here * lit < 0.02) continue; // only what is true now shows its links
-      const front = 0.65 + (at[a][2] + at[b][2]) * 0.2;
-      g.strokeStyle = `rgba(${mix(lit)}, ${here * front * dim * lit * 0.6})`;
-      stroke(at[a], at[b]);
+    for (const p of at) {
+      g.fillStyle = `rgba(244, 239, 236, ${Math.max(0.12, 0.42 + p[2] * 0.4) * dim})`;
+      square(p, 2.2 + p[2] * 0.7);
     }
-    nodes.forEach((n, i) => {
-      const l = layers[n.layer];
-      if (l.here.at < 0.02) return;
-      g.fillStyle = `rgba(${mix(l.lit.at)}, ${l.here.at * dim * (0.78 + at[i][2] * 0.25) * (0.55 + l.lit.at * 0.45)})`;
-      square(at[i], n.kind === "Memory" ? 9 : 3.6);
-    });
-    if (held >= 0) {
-      g.strokeStyle = g.fillStyle = `rgba(255, 233, 224, ${focus.at})`;
-      const near = nodes[held].near.filter((k) => layers[nodes[k].layer].here.to);
-      near.forEach((k) => stroke(at[held], at[k]));
-      near.forEach((k) => square(at[k], 5));
-      g.fillStyle = `rgba(255, 87, 26, ${focus.at})`;
-      square(at[held], 10);
-      const right = at[held][0] + 20 + tip.offsetWidth < w;
-      tip.style.transform = `translate(${(right ? at[held][0] + 18 : at[held][0] - 18 - tip.offsetWidth).toFixed(1)}px, ${(at[held][1] - tip.offsetHeight - 10).toFixed(1)}px)`;
+    if (held >= 0 && focus > 0.01) {
+      stroke(`rgba(255, 87, 26, ${focus})`, 1.25, () => nodes[held].near.forEach((k) => line(at[held], at[k])));
+      g.fillStyle = `rgba(255, 87, 26, ${focus})`;
+      nodes[held].near.forEach((k) => square(at[k], 4));
+      square(at[held], 8);
     }
-    // The search: a bright line that runs through the graph to the day's memory.
-    else if (!paused && path.length > 1) {
-      const t = ((clock - since) / 1700) * (path.length + 1.5), legs = path.length - 1;
-      g.strokeStyle = "#ffe9e0";
-      g.lineWidth = 2;
-      for (let i = 0; i < legs; i++) {
-        const from = Math.max(0, Math.min(1, t - i - 1.8)), to = Math.min(1, t - i);
-        if (to > 0 && from < 1) stroke(at[path[i]], at[path[i + 1]], from, to);
-      }
-      const ring = (t - legs) / 1.8;
-      if (ring > 0 && ring < 1) {
-        const [x, y] = at[path[legs]], size = 10 + ring * 30;
-        g.lineWidth = 1.5;
-        g.strokeStyle = `rgba(255, 233, 224, ${1 - ring})`;
-        g.strokeRect(x - size / 2, y - size / 2, size, size);
-      }
+    // The search: an orange line that runs from dot to dot and ends at the answer.
+    const age = clock - since, fade = hover >= 0 ? 0 : calm ? 1 : Math.min(1, Math.max(0, (HOLD - age) / 500));
+    if (path.length > 1 && fade) {
+      const legs = path.length - 1, t = calm ? legs : (1 - (1 - Math.min(1, age / DRAW)) ** 3) * legs;
+      stroke(`rgba(255, 87, 26, ${fade})`, 1.5, () => {
+        for (let i = 0; i < legs && t > i; i++) line(at[path[i]], at[path[i + 1]], Math.min(1, t - i));
+      });
+      g.fillStyle = `rgba(255, 87, 26, ${fade})`;
+      path.forEach((n, i) => t >= i && square(at[n], i === legs && t > legs - 0.02 ? 8 : 4));
     }
+    if (hover < 0) tip.classList.toggle("on", path.length > 1 && (calm || (age > DRAW * 0.8 && age < HOLD - 300)));
+    const named = hover >= 0 ? hover : path.at(-1);
+    if (named >= 0) label(named, hover >= 0 ? -1 : path.at(-2));
   }
 
-  const resting = () => paused && !drag && Math.abs(speed) < 0.002 &&
-    [focus, ...layers.flatMap((l) => [l.here, l.lit])].every((s) => Math.abs(s.at - s.to) < 0.002);
+  function start() {
+    since = clock;
+    const goal = goals[round++ % goals.length];
+    // A route of three to five steps is long enough to see and short enough to follow.
+    const starts = nodes.map((_, i) => i).filter((i) => i !== goal).sort(() => Math.random() - 0.5);
+    path = starts.map((i) => route(i, goal)).find((p) => p.length > 3 && p.length < 7) ?? [];
+    if (hover < 0) say(nodes[goal].name, "found by its links");
+  }
   function tick(t) {
     const dt = Math.min(50, last ? t - last : 16) / 1000;
     last = t;
-    clock += dt * 1000;
-    for (const l of layers) {
-      step(l.here, dt, 0.5);
-      step(l.lit, dt, 0.5);
-    }
-    step(focus, dt, 0.22);
-    if (hover < 0 && focus.at < 0.02) held = -1;
+    if (hover < 0) clock += dt * 1000;
+    focus += ((hover >= 0 ? 1 : 0) - focus) * (1 - Math.exp(-dt / 0.06));
     if (!drag) {
       // A throw slows down the way scrolling does, then settles into the drift.
-      const rest = paused || hover >= 0 ? 0 : DRIFT;
-      speed = rest + (speed - rest) * Math.exp(-dt / (hover >= 0 || (paused && Math.abs(speed) <= DRIFT) ? 0.12 : 0.5));
+      const rest = calm || hover >= 0 ? 0 : DRIFT;
+      speed = rest + (speed - rest) * Math.exp(-dt / (hover >= 0 ? 0.12 : 0.5));
+      if (Math.abs(speed - rest) < 0.002) speed = rest;
       turn += speed * dt;
     }
-    if (clock - since > 4200) start();
+    if (!calm && clock - since > REST) start();
     draw();
-    if (resting()) frame = 0;
-    else frame = requestAnimationFrame(tick);
+    const resting = calm && !drag && Math.abs(speed) < 0.002 && Math.abs(focus - (hover >= 0 ? 1 : 0)) < 0.002;
+    frame = resting ? 0 : requestAnimationFrame(tick);
   }
   function wake() {
     if (frame || !seen) return;
     last = 0;
     frame = requestAnimationFrame(tick);
-  }
-  function sleep() {
-    cancelAnimationFrame(frame);
-    frame = 0;
-  }
-  function start() {
-    since = clock;
-    const today = nodes.map((n, i) => i).filter((i) => nodes[i].layer === now && i !== keys[now]);
-    path = route(today[Math.floor(Math.random() * today.length)], keys[now]);
   }
 
   // Pointing and turning.
@@ -191,9 +125,8 @@ window.memorySpace = (root, days, graph) => {
   };
   function find([x, y], reach) {
     let best = -1, least = reach;
-    nodes.forEach((n, i) => {
-      if (!layers[n.layer].here.to) return;
-      const d = Math.hypot(at[i][0] - x, at[i][1] - y);
+    at.forEach((p, i) => {
+      const d = Math.hypot(p[0] - x, p[1] - y) - p[2] * 4; // the nearer dot wins
       if (d < least) [best, least] = [i, d];
     });
     return best;
@@ -201,14 +134,12 @@ window.memorySpace = (root, days, graph) => {
   function look(i) {
     if (i === hover) return;
     hover = i;
-    focus.to = i < 0 ? 0 : 1;
-    tip.classList.toggle("on", i >= 0);
     if (i >= 0) {
       held = i;
-      const links = nodes[i].near.filter((k) => layers[nodes[k].layer].here.to).length;
-      tip.firstElementChild.textContent = nodes[i].name;
-      tip.lastElementChild.textContent = `${nodes[i].kind} · ${links} ${links === 1 ? "link" : "links"}`;
-    }
+      const links = nodes[i].near.length;
+      say(nodes[i].name, `${nodes[i].kind} · ${links} ${links === 1 ? "link" : "links"}`);
+      tip.classList.add("on");
+    } else if (path.length) say(nodes[path.at(-1)].name, "found by its links");
     wake();
   }
   canvas.addEventListener("pointerdown", (e) => {
@@ -220,7 +151,7 @@ window.memorySpace = (root, days, graph) => {
   });
   canvas.addEventListener("pointermove", (e) => {
     if (!drag) {
-      if (e.pointerType === "mouse") look(find(point(e), 22));
+      if (e.pointerType === "mouse") look(find(point(e), 18));
       return;
     }
     const by = e.clientX - drag.x;
@@ -253,6 +184,7 @@ window.memorySpace = (root, days, graph) => {
   canvas.addEventListener("pointercancel", drop);
   canvas.addEventListener("pointerleave", (e) => e.pointerType === "mouse" && !drag && look(-1));
 
+  start();
   new ResizeObserver(() => {
     const dpr = Math.min(2, devicePixelRatio || 1);
     w = canvas.clientWidth;
@@ -260,42 +192,14 @@ window.memorySpace = (root, days, graph) => {
     canvas.width = w * dpr;
     canvas.height = h * dpr;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    small.width = Math.ceil(w / CW);
-    small.height = Math.ceil(h / CH);
-    s.setTransform(1 / CW, 0, 0, 1 / CH, 0, 0);
-    cutLetters(dpr);
-    const wide = w > 460;
-    R = Math.min(w * (wide ? 0.3 : 0.245), h * 0.4);
-    cx = R * 1.24;
-    cy = h * 0.79;
-    gap = h * 0.152;
-    tags.forEach((li, i) => (li.style.transform = `translate(${(cx + R * 1.24).toFixed(1)}px, ${(cy - i * gap).toFixed(1)}px) translateY(-50%)`));
+    R = Math.min(w, h) * 0.435;
     draw();
+    wake();
   }).observe(canvas);
-  document.fonts.load('10px "Geist Mono"').then(() => letters && cutLetters(canvas.width / w));
   new IntersectionObserver(([e]) => {
     seen = e.isIntersecting;
-    if (seen) wake();
-    else sleep();
+    if (seen) return wake();
+    cancelAnimationFrame(frame);
+    frame = 0;
   }).observe(canvas);
-
-  return {
-    show(day) {
-      now = day;
-      layers.forEach((l, i) => {
-        l.here.to = i <= day ? 1 : 0;
-        l.lit.to = days[day].known.includes(i) ? 1 : 0;
-        if (calm) (l.here.at = l.here.to), (l.lit.at = l.lit.to);
-        tags[i].className = i > day ? "later" : l.lit.to ? "" : "old";
-        tags[i].toggleAttribute("aria-hidden", i > day);
-      });
-      if (hover >= 0 && nodes[hover].layer > day) look(-1);
-      start();
-      wake();
-    },
-    pause(yes) {
-      paused = yes || calm;
-      wake();
-    },
-  };
 };

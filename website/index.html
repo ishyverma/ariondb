@@ -65,15 +65,9 @@
   </div>
   <div class="space" id="space">
     <div class="stage">
-      <canvas role="img" aria-label="Five sheets of connected memories, one for each day from Monday to Friday"></canvas>
-      <ol class="labels"></ol>
+      <canvas role="img" aria-label="A slowly turning ball of connected memories. A search follows its links to one of them."></canvas>
       <div class="tip" aria-hidden="true"><b></b><small></small></div>
     </div>
-    <div class="controls">
-      <fieldset><legend>What did the agent know on</legend><div class="choices"><i></i></div></fieldset>
-      <button class="pause" type="button">Pause motion</button>
-    </div>
-    <p class="sr" aria-live="polite"></p>
   </div>
 </div>
 </section>
@@ -104,9 +98,8 @@
         <div class="node lit">One ranked list<small>each result says why it is there</small></div>
       </div>
     </div>
-    <details class="rise">
-      <summary>How a memory is saved</summary>
-    <div class="panel">
+    <div class="panel rise">
+      <h3>When your agent remembers</h3>
       <div class="flow save">
         <div class="node lit">Encrypt<small>with this user’s own key</small></div>
         <i class="arrow" style="--d:0s"></i>
@@ -116,17 +109,7 @@
         <i class="arrow" style="--d:1.6s"></i>
         <div class="node">Sorted files<small>merged in the background</small></div>
       </div>
-      <div class="folder">
-        <p>All in one folder: <code>memory.arion</code></p>
-        <ul>
-          <li><code>KEYS</code>one key per user, locked with your passphrase</li>
-          <li><code>*.wal</code>recent writes</li>
-          <li><code>*.sst</code>encrypted memories</li>
-          <li><code>AUDIT</code>who read what, in a log that shows tampering</li>
-        </ul>
-      </div>
     </div>
-    </details>
   </div>
 </section>
 
@@ -158,14 +141,11 @@
     </div>
   </div>
   <div class="wrap">
-    <details class="rise">
-      <summary>How it grows, and how it was measured</summary>
     <figure class="panel chart rise">
-      <figcaption><h3>40 times the memories, twice the time</h3><p>Recall time as one user’s memories grow. The bright line is typical, the dim one is the slowest 5%.</p></figcaption>
+      <figcaption><h3>40 times the memories, twice the time</h3><p>Recall time as one user’s memories grow.</p></figcaption>
       <div class="plot"></div>
-      <p class="note">Measured on made-up data, calling ArionDB from Python with shorter vectors than the figures above. None of these times include an embedding model. They show speed, not how good the answers are.</p>
+      <p class="note">Made-up data, called from Python with shorter vectors than the figures above. This shows speed, not how good the answers are.</p>
     </figure>
-    </details>
   </div>
 </section>
 

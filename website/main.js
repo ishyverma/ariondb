@@ -15,7 +15,6 @@
     return e;
   };
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  let paused = calm;
 
   // Scrolling with a little weight: the page follows the wheel and glides to a stop.
   // Touch screens keep their own scrolling, and so does anyone who asks for less motion.
@@ -23,7 +22,7 @@
   if (scroll) document.addEventListener("click", (e) => {
     const link = e.target.closest("a[href^='#']");
     // From the keyboard, or with a key held down, the browser's own jump is the right one.
-    if (!link || paused || !e.detail || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    if (!link || !e.detail || e.metaKey || e.ctrlKey || e.shiftKey) return;
     const to = link.hash ? $(link.hash) : document.body;
     e.preventDefault();
     history.pushState(null, "", link.hash || location.pathname);
@@ -66,14 +65,13 @@
 
   // The orange screens at both ends of the page. Without a graphics card they show a still pattern.
   const CELL = 18; // pixels
-  const screens = $$(".screen").map((box) => {
+  $$(".screen").forEach((box) => {
     const { clientWidth: w, clientHeight: h } = box, narrow = Math.min(1, w / h / 1.5);
     const live = window.FaultyTerminal?.(box, {
       tint: "#ff571a", scale: 1.2, gridMul: [w / narrow / (18 * CELL), h / (18 * CELL)], digitSize: 1.3, timeScale: 0.2, scanlineIntensity: 0.4,
-      curvature: 0.06, brightness: 0.5, mouseStrength: 0.15, flickerAmount: 0, clickEffect: "none", dpr: 1, pause: paused,
+      curvature: 0.06, brightness: 0.5, mouseStrength: 0.15, flickerAmount: 0, clickEffect: "none", dpr: 1, pause: calm,
     });
     box.classList.toggle("plain", !live);
-    return live;
   });
 
   // The first heading decodes itself once. Each letter is only swapped for others of the same width, so nothing around them moves.
@@ -128,51 +126,8 @@
   }), { rootMargin: "-45% 0px -55% 0px" });
   marks.forEach((_, s) => spy.observe(s));
 
-  // The graph at the top. It walks through the week once, then waits for the visitor.
-  const hero = $("#space"), space = window.memorySpace(hero, data.days, window.ARION_GRAPH);
-  {
-    const names = { Mon: "Monday", Tue: "Tuesday", Wed: "Wednesday", Thu: "Thursday", Fri: "Friday" };
-    const buttons = data.days.map((d, i) => {
-      const b = el("button", { type: "button", textContent: d.day });
-      b.onclick = (e) => {
-        clearInterval(tour);
-        box.classList.toggle("now", !e.detail); // 0 when pressed with the keyboard
-        show(i);
-        const known = d.known.map((k) => data.days[k].text).join("; ");
-        $(".sr", hero).textContent = `On ${names[d.day]} the agent knew: ${known}.`;
-      };
-      return b;
-    });
-    const box = $(".choices", hero), mark = $("i", box);
-    box.append(...buttons);
-    let chosen = 0;
-    const slide = () => (mark.style.transform = `translateX(${buttons[chosen].offsetLeft}px) scaleX(${buttons[chosen].offsetWidth})`);
-    new ResizeObserver(slide).observe(box);
-    const show = (i) => {
-      chosen = i;
-      buttons.forEach((b, n) => b.setAttribute("aria-pressed", n === i));
-      slide();
-      space.show(i);
-    };
-    let day = calm ? data.days.length - 1 : 0, tour = 0;
-    show(day);
-    if (!calm) tour = setInterval(() => {
-      if (paused || document.hidden) return;
-      show(++day);
-      if (day === data.days.length - 1) clearInterval(tour);
-    }, 1500);
-    const pause = $(".pause", hero);
-    pause.hidden = calm;
-    pause.onclick = () => {
-      paused = !paused;
-      pause.textContent = paused ? "Play motion" : "Pause motion";
-      document.documentElement.classList.toggle("still", paused);
-      space.pause(paused);
-      screens.forEach((s) => s?.pause(paused));
-      if (scroll) scroll.options.smoothWheel = !paused;
-      player.pause(paused);
-    };
-  }
+  // The graph at the top. Its searches end at what is true on the last day.
+  window.memorySpace($("#space"), data.days.at(-1).known.map((k) => data.days[k].text), window.ARION_GRAPH);
 
   // Use cases. Each one plays its three steps, then shows what ArionDB returned.
   const c = data.cases;
@@ -230,9 +185,9 @@
       found: [...c.hr.map((h) => [h.text, "for Hana"]), [c.not_hr.length ? c.not_hr[0].text : "Nothing", "for Sam"]],
     },
   ];
-  const player = (() => {
+  {
     const panel = $("#case"), map = $(".map", panel), found = $(".found", panel), STEP = 2400;
-    let playing = null, stopped = paused, seen = false, current = 0, restart = null;
+    let playing = null, seen = false, current = 0, restart = null;
 
     /** Right-angled line from one box to another, in pixels so that it can be drawn at an even pace. */
     const line = (...ends) => {
@@ -286,7 +241,7 @@
       current = i;
       const light = build(i), count = cases[i].steps.length;
       getComputedStyle(map).height; // so that the first lines are drawn, not just shown
-      if (stopped) {
+      if (calm) {
         for (let n = 0; n < count; n++) light(n).style.setProperty("--p", 1);
         return;
       }
@@ -315,40 +270,28 @@
         f();
       } else if (playing?.playState !== "finished") seen ? playing?.play() : playing?.pause();
     }, { threshold: 0.25 }).observe(panel);
-    return {
-      pause(yes) {
-        stopped = yes || calm;
-        play(current);
-      },
-    };
-  })();
+  }
 
   // The chart. Drawn at its real size, so the text stays readable on a phone.
   const plot = $(".plot");
   let drawn = 0;
   const chart = () => {
-    const W = plot.clientWidth, small = W < 620, H = small ? 240 : 330;
-    if (!W || W === drawn) return; // no width while it is folded away
+    const W = plot.clientWidth, small = W < 620, H = small ? 230 : 300;
+    if (!W || W === drawn) return;
     drawn = W;
-    const L = 58, R = small ? 62 : 170, T = 14, B = 44, TOP = 0.25;
+    const L = 58, R = small ? 62 : 170, T = 14, B = 40, TOP = 0.22;
     const x = (n) => L + (n / 40000) * (W - L - R), y = (ms) => T + (1 - ms / TOP) * (H - T - B);
     const art = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `Median recall time: ${speed.map((p) => `${p.median} ms at ${p.memories.toLocaleString("en")} memories`).join(", ")}.` });
-    for (const ms of [0, 0.05, 0.1, 0.15, 0.2, 0.25]) {
+    for (const ms of [0, 0.1, 0.2]) {
       art.append(svg("line", { class: "grid", x1: L, x2: W - R, y1: y(ms), y2: y(ms) }));
-      if (ms * 10 % 1 === 0) art.append(svg("text", { x: L - 12, y: y(ms) + 5, "text-anchor": "end" }, ms ? `${ms} ms` : "0"));
+      art.append(svg("text", { x: L - 12, y: y(ms) + 5, "text-anchor": "end" }, ms ? `${ms} ms` : "0"));
     }
-    for (const n of small ? [0, 20000, 40000] : [0, 10000, 20000, 30000, 40000]) art.append(svg("text", { x: x(n), y: H - 12, "text-anchor": "middle" }, n.toLocaleString("en")));
+    for (const n of [0, 20000, 40000]) art.append(svg("text", { x: x(n), y: H - 12, "text-anchor": "middle" }, n.toLocaleString("en")));
     const draw = svg("g", { class: "draw" });
-    // Under the typical line, small squares like the ones on the screens.
-    const tile = svg("pattern", { id: "cells", width: 9, height: 9, patternUnits: "userSpaceOnUse" });
-    tile.append(svg("rect", { width: 5, height: 5, fill: "#ff571a", opacity: 0.3 }));
-    art.append(tile);
-    const last = speed.at(-1), line = speed.map((p) => `${x(p.memories)},${y(p.median)}`).join(" ");
-    draw.append(svg("polygon", { points: `${x(speed[0].memories)},${y(0)} ${line} ${x(last.memories)},${y(0)}`, fill: "url(#cells)" }));
-    for (const [key, color, width, name] of [["p95", "#8f837d", 2, "slowest 5%"], ["median", "#ff571a", 3, "typical"]]) {
+    for (const [key, color, width, name] of [["p95", "#8f837d", 1, "slowest 5%"], ["median", "#ff571a", 2, "typical"]]) {
       draw.append(svg("polyline", { points: speed.map((p) => `${x(p.memories)},${y(p[key])}`).join(" "), fill: "none", stroke: color, "stroke-width": width, "stroke-linejoin": "miter" }));
       const end = speed.at(-1);
-      draw.append(svg("rect", { x: x(end.memories) - 5, y: y(end[key]) - 5, width: 10, height: 10, fill: color }));
+      draw.append(svg("rect", { x: x(end.memories) - 3.5, y: y(end[key]) - 3.5, width: 7, height: 7, fill: color }));
       draw.append(svg("text", { class: key === "median" ? "end" : "", x: x(end.memories) + 14, y: y(end[key]) + 5 }, small ? `${end[key].toFixed(2)}` : `${end[key].toFixed(2)} ms, ${name}`));
     }
     art.append(draw);

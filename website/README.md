@@ -10,7 +10,7 @@ The answers in the demos come from ArionDB itself. To make them again after chan
 ../bindings/python/.venv/bin/python make_graph.py    # the graph at the top
 ```
 
-`space.js` draws the graph at the top, with characters. `main.js` runs everything else. All motion can be paused on the page, and it stays still for visitors who ask their system for less motion.
+`space.js` draws the graph at the top. `main.js` runs everything else. The page stays still for visitors who ask their system for less motion.
 
 Fonts, all under the SIL Open Font License: Geist, Geist Pixel and Geist Mono ([licence](fonts/OFL-Geist.txt)).
 
