@@ -329,6 +329,7 @@ footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; g
   pre { min-height: 380px; font-size: 13px; }
   .ln::before { width: 36px; padding-right: 14px; }
   .langs button { padding: 0 12px; }
+  .stage::before { inset: 0; }
   .screen, #start { padding-block: 28px 60px; }
   .screen > .window, #start .window { width: calc(100% - 24px); padding: 28px 16px; }
   .panel > h3 { margin: -22px -18px 0; padding-inline: 18px; }
