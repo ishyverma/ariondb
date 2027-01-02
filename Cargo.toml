@@ -9,6 +9,8 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.89"
 license = "MIT"
+repository = "https://github.com/ishyverma/ariondb"
+homepage = "https://ariondb.vercel.app"
 
 [workspace.dependencies]
 ariondb = { path = "crates/ariondb", version = "0.1.0" }

@@ -1,6 +1,12 @@
 import { createRequire } from "node:module";
 
-const { Native } = createRequire(import.meta.url)(`./ariondb.${process.platform}-${process.arch}.node`);
+const platform = `${process.platform}-${process.arch}`;
+let Native;
+try {
+  ({ Native } = createRequire(import.meta.url)(`./ariondb.${platform}.node`));
+} catch (cause) {
+  throw new Error(`ariondb could not load its library for ${platform}: ${cause.message}`, { cause });
+}
 
 export class ArionError extends Error {
   constructor({ code, message }) {

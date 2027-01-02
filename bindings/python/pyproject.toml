@@ -10,8 +10,10 @@ requires-python = ">=3.10"
 license = "MIT"
 license-files = ["LICENSE"]
 readme = "README.md"
+keywords = ["memory", "agents", "llm", "vector", "embedded", "database"]
 
 [project.urls]
+Homepage = "https://ariondb.vercel.app"
 Repository = "https://github.com/ishyverma/ariondb"
 
 [tool.maturin]

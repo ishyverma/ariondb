@@ -1,0 +1,32 @@
+package main
+
+import (
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+
+	"github.com/ishyverma/ariondb/bindings/go"
+)
+
+func main() {
+	dir, err := os.MkdirTemp("", "arion")
+	check(err)
+	db, err := ariondb.Open(filepath.Join(dir, "m.arion"), "a long passphrase", nil)
+	check(err)
+	defer db.Close()
+	_, err = db.Remember("ana", ariondb.NewMemory{Text: "Ana prefers window seats", Entities: []string{"Ana"}})
+	check(err)
+	hits, err := db.Recall("ana", ariondb.Query{View: ariondb.As("ana"), Text: "which seat?"})
+	check(err)
+	if len(hits) == 0 || hits[0].Memory.Text != "Ana prefers window seats" {
+		log.Fatal("wrong answer: ", hits)
+	}
+	fmt.Println("go: ok")
+}
+
+func check(err error) {
+	if err != nil {
+		log.Fatal(err)
+	}
+}
