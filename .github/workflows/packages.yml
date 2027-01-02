@@ -1,23 +1,131 @@
-# Builds installable files for each platform. Started by hand; it publishes nothing.
+# Builds every package, then installs each one in an empty folder and uses it.
+# Started by hand or by a pull request it publishes nothing. A tag such as v0.1.0 publishes.
 name: Packages
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  pull_request: { paths: [.github/workflows/packages.yml, "scripts/release/**"] }
+  push: { tags: ["v*"] }
 permissions: { contents: read }
+env: { MACOSX_DEPLOYMENT_TARGET: "11.0" }
+defaults: { run: { shell: bash } }
 jobs:
   build:
     strategy:
-      matrix: { os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest] }
+      matrix:
+        # The older Ubuntu lets the files run on older Linux systems too.
+        include:
+          - { os: ubuntu-22.04, name: linux-x64, go: linux_amd64 }
+          - { os: ubuntu-22.04-arm, name: linux-arm64, go: linux_arm64 }
+          - { os: macos-latest, name: macos-arm64, go: darwin_arm64 }
+          - { os: macos-15-intel, name: macos-x64, go: darwin_amd64 }
+          - { os: windows-latest, name: windows-x64 }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: scripts/release/check-version.sh "$GITHUB_REF"
       - uses: PyO3/maturin-action@v1
         with: { working-directory: bindings/python, args: --release --out dist, manylinux: auto }
-      - run: npm run build
-        working-directory: bindings/node
+      - run: cargo build --release -p ariondb-cli -p ariondb-ffi && node bindings/node/build.js
+      - name: Collect the files
+        run: |
+          mkdir -p out/python out/node out/cli out/go
+          cp bindings/python/dist/*.whl out/python
+          cp bindings/node/*.node out/node
+          cp LICENSE docs/CLI.md target/release/
+          if [ "$RUNNER_OS" = Windows ]; then
+            (cd target/release && 7z a ../../out/cli/arion-${{ matrix.name }}.zip arion.exe LICENSE CLI.md)
+          else
+            tar czf out/cli/arion-${{ matrix.name }}.tar.gz -C target/release arion LICENSE CLI.md
+            cp target/release/libariondb_ffi.a out/go/libariondb_${{ matrix.go }}.a
+          fi
       - uses: actions/upload-artifact@v4
-        with:
-          name: ariondb-${{ matrix.os }}
-          path: |
-            bindings/python/dist/*.whl
-            bindings/node/*.node
+        with: { name: "built-${{ matrix.name }}", path: out }
+
+  pack:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v4
+        with: { pattern: built-*, path: out, merge-multiple: true }
+      - uses: PyO3/maturin-action@v1
+        with: { command: sdist, working-directory: bindings/python, args: --out ../../out/python }
+      - run: cp out/node/*.node bindings/node/ && npm pack ./bindings/node --pack-destination out/node && rm out/node/*.node
+      - run: scripts/release/pack-go.sh out/go
+      - run: cargo publish --dry-run -p ariondb
+      - run: ls -lhR out
+      - uses: actions/upload-artifact@v4
+        with: { name: packages, path: out }
+
+  try:
+    needs: pack
+    strategy:
+      fail-fast: false
+      matrix: { os: [ubuntu-22.04, ubuntu-22.04-arm, macos-latest, macos-15-intel, windows-latest] }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: scripts/release }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.10" }
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.22", cache: false }
+      - uses: actions/download-artifact@v4
+        with: { name: packages, path: packages }
+      - run: scripts/release/try.sh packages
+
+  pypi:
+    needs: try
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions: { id-token: write }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: packages, path: out }
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with: { packages-dir: out/python }
+
+  npm:
+    needs: try
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions: { contents: read, id-token: write }
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, registry-url: "https://registry.npmjs.org" }
+      - uses: actions/download-artifact@v4
+        with: { name: packages, path: out }
+      - run: npm publish ./out/node/*.tgz --provenance --access public
+        env: { NODE_AUTH_TOKEN: "${{ secrets.NPM_TOKEN }}" }
+
+  crates:
+    needs: try
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: crates
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo publish -p ariondb && cargo publish -p ariondb-cli
+        env: { CARGO_REGISTRY_TOKEN: "${{ secrets.CARGO_REGISTRY_TOKEN }}" }
+
+  github:
+    needs: try
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: packages, path: out }
+      - run: scripts/release/tag-go.sh out/go/module "$GITHUB_REF_NAME"
+      - run: cd out/cli && sha256sum * > SHA256SUMS && gh release create "$GITHUB_REF_NAME" * --verify-tag --generate-notes
+        env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }

@@ -1,15 +1,13 @@
 // Package ariondb is embedded memory for AI agents: graph, vector and keyword recall
 // with time travel and provable forgetting.
 //
-// It links the Rust library statically. Build it first, from the repository root:
+// Released versions include the built library for macOS and Linux, so they need a C compiler
+// but not Rust. In a clone of the repository, build it first:
 //
 //	cargo build --release -p ariondb-ffi
 package ariondb
 
 /*
-#cgo CFLAGS: -I${SRCDIR}/../../crates/ariondb-ffi/include
-#cgo LDFLAGS: ${SRCDIR}/../../target/release/libariondb_ffi.a
-#cgo linux LDFLAGS: -lm -ldl -lpthread
 #include <stdlib.h>
 #include "ariondb.h"
 */

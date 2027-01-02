@@ -4,6 +4,11 @@ description = "Command line and MCP server for ArionDB"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+keywords = ["memory", "agents", "mcp", "database", "cli"]
+categories = ["command-line-utilities"]
 
 [[bin]]
 name = "arion"

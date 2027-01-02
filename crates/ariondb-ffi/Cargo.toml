@@ -1,5 +1,6 @@
 [package]
 name = "ariondb-ffi"
+publish = false
 description = "C interface to ArionDB"
 version.workspace = true
 edition.workspace = true
