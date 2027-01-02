@@ -62,13 +62,17 @@ It also reads **text, Markdown, PDF, Word and CSV** files, filters by metadata, 
 
 ## Get started
 
-Packages are not published yet, so build from this repository. You need Rust 1.89+, `uv`, Node 20+ and Go 1.22+.
-
 ```sh
-git clone https://github.com/ishyverma/ariondb && cd ariondb
-scripts/test-bindings.sh                                  # builds and tests Python, Node and Go
-bindings/python/.venv/bin/python examples/quickstart.py
+pip install ariondb                                          # Python 3.10+
+npm install ariondb                                          # Node 20+
+go get github.com/ishyverma/ariondb/bindings/go              # Go 1.22+ and a C compiler
+cargo add ariondb                                            # Rust 1.89+
+cargo install ariondb-cli                                    # the arion command line
 ```
+
+The Python and Node packages need no Rust on macOS, 64-bit Windows, and Linux from about 2022 on (glibc 2.35+, x64 and ARM). Go works on macOS and Linux. Ready-made `arion` downloads are in the [latest release](https://github.com/ishyverma/ariondb/releases/latest).
+
+Next, follow the [quickstart](docs/QUICKSTART.md). To work on ArionDB itself, clone this repository and run `scripts/test-bindings.sh`, which builds and tests everything.
 
 ## Examples
 
@@ -81,7 +85,7 @@ bindings/python/.venv/bin/python examples/quickstart.py
 | [with_a_model.py](examples/with_a_model.py) | Learning from a chat, building a graph, finding other words |
 | [cross_language.sh](examples/cross_language.sh) | Python writes, Go reads, TypeScript forgets |
 
-All but `with_a_model.py` run offline. `scripts/test-examples.sh` runs them all at once.
+All but `with_a_model.py` run offline. The Python ones work after `pip install ariondb`. `scripts/test-examples.sh` runs them all in a clone you have built.
 
 ## Documentation
 

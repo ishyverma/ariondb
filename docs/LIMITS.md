@@ -11,4 +11,4 @@ What ArionDB cannot do, or does slowly.
 - The keyring is rewritten when a scope is created. Fine for thousands of scopes, not for millions.
 - The audit log is read in full on open and never trimmed. Set `audit_reads=False` if you read a lot.
 - Links are inserted one at a time. Keyword search knows English plurals only and does not split Chinese or Japanese into words.
-- CI tests the Rust core on macOS, Linux and Windows, and the bindings on macOS and Linux. The bindings are untested on Windows.
+- The full binding tests run on macOS and Linux. On Windows, each release is only installed and tried briefly, and Go is not supported. There are no packages for Alpine Linux (musl).

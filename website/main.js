@@ -359,15 +359,20 @@
 
   // Code in each language.
   const code = {
-    Install: `# Get the code. You need Rust 1.89+, uv, Node 20+ and Go 1.22+
-git clone https://github.com/ishyverma/ariondb
-cd ariondb
+    Install: `# Python 3.10+
+pip install ariondb
 
-# Build it and run the tests
-scripts/test-bindings.sh
+# TypeScript and JavaScript, Node 20+
+npm install ariondb
 
-# Try the first example
-bindings/python/.venv/bin/python examples/quickstart.py`,
+# Go 1.22+, on macOS and Linux
+go get github.com/ishyverma/ariondb/bindings/go
+
+# Rust
+cargo add ariondb
+
+# The command line
+cargo install ariondb-cli`,
     Python: `import ariondb
 
 with ariondb.open("./memory.arion", "a long passphrase") as db:
@@ -416,7 +421,7 @@ arion remember ana "Ana is on the annual plan." --replaces 1
 arion forget ana --yes > receipt.json  # cannot be undone`,
   };
   {
-    const TOKENS = /(?<note>(?<=^|\s)(?:#|\/\/).*)|(?<text>"[^"]*")|(?<word>\b(?:import|from|with|as|const|await|defer|return|export|git|cd|arion)\b)|(?<call>\b[A-Za-z_]+(?=\())/g;
+    const TOKENS = /(?<note>(?<=^|\s)(?:#|\/\/).*)|(?<text>"[^"]*")|(?<word>\b(?:import|from|with|as|const|await|defer|return|export|pip|npm|go|cargo|arion)\b)|(?<call>\b[A-Za-z_]+(?=\())/g;
     /** One line of code, with its parts coloured. The line break stays in the text, so copying gives the plain code. */
     const paint = (line) => {
       const out = el("span", { className: "ln" });

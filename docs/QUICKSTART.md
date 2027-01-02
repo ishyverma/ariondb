@@ -2,22 +2,21 @@
 
 Store a company policy and a customer's memory, recall both, correct one, then forget the customer.
 
-## 1. Build it
-
-Packages are not published yet. From the repository root:
+## 1. Install it
 
 ```sh
-scripts/test-bindings.sh
+pip install ariondb      # Python 3.10+
+npm install ariondb      # or Node 20+
 ```
-
-You need Rust 1.89+, `uv`, Node 20+ and Go 1.22+. The script builds and tests all three bindings.
 
 ## 2. Run the whole example
 
 ```sh
-bindings/python/.venv/bin/python examples/quickstart.py   # Python
-node examples/quickstart.mjs                              # JavaScript: store, recall and forget
+curl -O https://raw.githubusercontent.com/ishyverma/ariondb/main/examples/quickstart.py
+python quickstart.py
 ```
+
+[quickstart.mjs](../examples/quickstart.mjs) is the JavaScript version. It runs inside a clone of the repository.
 
 The rest of this page explains the Python version.
 

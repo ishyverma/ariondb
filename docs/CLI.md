@@ -1,6 +1,12 @@
 # Command line and MCP
 
-Build the tool once with `cargo build --release -p ariondb-cli`. It is then at `target/release/arion`. The passphrase comes from `ARION_KEY`, and the database folder from `--db` (default `./memory.arion`).
+Download `arion` for your system from the [latest release](https://github.com/ishyverma/ariondb/releases/latest), or build it with `cargo install ariondb-cli`. For a Mac with an Apple chip:
+
+```sh
+curl -L https://github.com/ishyverma/ariondb/releases/latest/download/arion-macos-arm64.tar.gz | tar xz arion
+```
+
+Put it in a folder on your `PATH`. The passphrase comes from `ARION_KEY`, and the database folder from `--db` (default `./memory.arion`).
 
 ```sh
 export ARION_KEY="a long passphrase"
@@ -32,7 +38,7 @@ Gives an AI app that supports the Model Context Protocol its own memory:
 
 ```json
 {"mcpServers": {"memory": {
-  "command": "/path/to/ariondb/target/release/arion",
+  "command": "/path/to/arion",
   "args": ["--db", "/path/to/memory.arion", "mcp", "--scope", "ana"],
   "env": {"ARION_KEY": "a long passphrase"}
 }}}
