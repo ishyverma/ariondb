@@ -1,10 +1,12 @@
+//go:build (darwin || linux) && (amd64 || arm64)
+
 package ariondb
 
-// Links the library built in this repository. A release replaces this file: see scripts/release/pack-go.sh.
-
 /*
-#cgo CFLAGS: -I${SRCDIR}/../../crates/ariondb-ffi/include
-#cgo LDFLAGS: ${SRCDIR}/../../target/release/libariondb_ffi.a
-#cgo linux LDFLAGS: -lm -ldl -lpthread
+#cgo CFLAGS: -I${SRCDIR}
+#cgo darwin,arm64 LDFLAGS: ${SRCDIR}/libariondb_darwin_arm64.a
+#cgo darwin,amd64 LDFLAGS: ${SRCDIR}/libariondb_darwin_amd64.a
+#cgo linux,arm64 LDFLAGS: ${SRCDIR}/libariondb_linux_arm64.a -lm -ldl -lpthread
+#cgo linux,amd64 LDFLAGS: ${SRCDIR}/libariondb_linux_amd64.a -lm -ldl -lpthread
 */
 import "C"
